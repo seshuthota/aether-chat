@@ -1,0 +1,441 @@
+package dev.aether.chatapp.core.models.gguf
+
+import dev.aether.chatapp.core.engine.Backend
+import java.io.Closeable
+import java.io.File
+import java.io.RandomAccessFile
+
+/** How well the engine's chat templates cover this family. */
+enum class ModelSupport { SUPPORTED, EXPERIMENTAL, UNSUPPORTED }
+
+/** One tensor in the file's header: name, shape, element type and data offset. */
+data class GgufTensor(
+    val name: String,
+    val dims: List<Long>,
+    val type: GgufTensorType,
+    val offset: Long,
+)
+
+/** Everything the library needs from a GGUF header. */
+data class GgufInfo(
+    val architecture: String,
+    val name: String,
+    val fileType: Int,
+    val quantization: String,
+    val contextLength: Int,
+    val tokenizerModel: String?,
+    val tensors: List<GgufTensor>,
+    val splitCount: Int,
+    val metadataBytes: Long,
+    val sizeBytes: Long,
+    val support: ModelSupport,
+    val family: String,
+    val backends: Set<Backend>,
+    val note: String?,
+) {
+    val tensorCount: Int get() = tensors.size
+    val tensorTypes: Set<GgufTensorType> get() = tensors.mapTo(mutableSetOf()) { it.type }
+    val isMultipart: Boolean get() = splitCount > 1
+}
+
+class GgufParseException(message: String) : Exception(message)
+
+/** Random access to a GGUF file: the parser skips large vocab strings by offset. */
+interface GgufSource {
+    val size: Long
+    fun read(offset: Long, length: Int): ByteArray
+}
+
+class ByteArraySource(private val bytes: ByteArray) : GgufSource {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun read(offset: Long, length: Int): ByteArray {
+        require(offset >= 0 && length >= 0 && length.toLong() <= size - offset) { "read out of range" }
+        return bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
+    }
+}
+
+class FileSource(file: File) : GgufSource, Closeable {
+    private val raf = RandomAccessFile(file, "r")
+    override val size: Long = raf.length()
+
+    override fun read(offset: Long, length: Int): ByteArray {
+        if (offset < 0 || length < 0 || length.toLong() > size - offset) {
+            throw GgufParseException("read of $length bytes at $offset outside the file ($size bytes)")
+        }
+        val out = ByteArray(length)
+        raf.seek(offset)
+        raf.readFully(out)
+        return out
+    }
+
+    override fun close() = raf.close()
+}
+
+/**
+ * Reads a GGUF v2/v3 header: the metadata keys the library needs and every
+ * tensor's name, shape and type. It never reads tensor data, and it skips
+ * the tokenizer arrays by seeking past them, so a remote preview does not
+ * download the vocabulary.
+ */
+class GgufReader(private val source: GgufSource) {
+    private var position = 0L
+
+    fun read(): GgufInfo {
+        val magic = read(4)
+        if (magic.size != 4 || magic[0] != 'G'.code.toByte() || magic[1] != 'G'.code.toByte() ||
+            magic[2] != 'U'.code.toByte() || magic[3] != 'F'.code.toByte()
+        ) {
+            throw GgufParseException("not a GGUF file (bad magic)")
+        }
+        val version = readU32()
+        if (version != 2L && version != 3L) {
+            throw GgufParseException("GGUF version $version is not supported (2 and 3 are)")
+        }
+        val tensorCount = readU64()
+        val kvCount = readU64()
+        if (tensorCount < 0 || tensorCount > MAX_TENSORS) {
+            throw GgufParseException("implausible tensor count $tensorCount")
+        }
+        if (kvCount < 0 || kvCount > MAX_KV) {
+            throw GgufParseException("implausible metadata count $kvCount")
+        }
+
+        val strings = mutableMapOf<String, String>()
+        val numbers = mutableMapOf<String, Long>()
+
+        var i = 0L
+        while (i < kvCount) {
+            if (position > MAX_METADATA_BYTES) {
+                throw GgufParseException("metadata is larger than ${MAX_METADATA_BYTES / (1024 * 1024)} MB")
+            }
+            val key = readString()
+            val type = readU32()
+            when {
+                key == "general.architecture" && type == TYPE_STRING -> strings[key] = readString()
+                key == "general.name" && type == TYPE_STRING -> strings[key] = readString()
+                key == "general.file_type" -> numbers[key] = readUnsigned(type)
+                key == "split.count" -> numbers[key] = readUnsigned(type)
+                key == "tokenizer.ggml.model" && type == TYPE_STRING -> strings[key] = readString()
+                key.endsWith(".context_length") -> numbers[key] = readUnsigned(type)
+                else -> skipValue(type, 0)
+            }
+            i++
+        }
+
+        val tensors = ArrayList<GgufTensor>(tensorCount.toInt())
+        var t = 0L
+        while (t < tensorCount) {
+            val name = readString()
+            val dimsCount = readU32()
+            if (dimsCount > MAX_DIMS) throw GgufParseException("tensor $name has $dimsCount dimensions")
+            val dims = List(dimsCount.toInt()) { readU64() }
+            val typeId = readU32().toInt()
+            val type = GgufTensorType.fromId(typeId)
+            val offset = readU64()
+            tensors += GgufTensor(name, dims, type, offset)
+            t++
+        }
+
+        val architecture = strings["general.architecture"].orEmpty()
+        val displayName = strings["general.name"].orEmpty()
+        val fileType = numbers["general.file_type"]?.toInt() ?: -1
+        val context = (
+            numbers["$architecture.context_length"]
+                ?: numbers.entries.firstOrNull { it.key.endsWith(".context_length") }?.value
+                ?: 0L
+            ).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        val splitCount = (numbers["split.count"] ?: 1L).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+        val support = supportFor(architecture, displayName)
+        val family = if (architecture == "llama" && displayName.contains("smollm", ignoreCase = true)) {
+            "SmolLM2"
+        } else {
+            familyLabel(architecture)
+        }
+        val backends = computeBackends(architecture, tensors)
+
+        val notes = buildList {
+            if (support == ModelSupport.EXPERIMENTAL) {
+                add("Experimental: llama architecture with no checked chat template.")
+            }
+            if (architecture == "gemma4" && Backend.DSP !in backends) {
+                add("DSP is not available for Gemma 4.")
+            }
+            if (splitCount > 1) add("Split GGUF; the app loads one file.")
+            if (backends.isEmpty()) add("The engine cannot load this file.")
+        }
+
+        return GgufInfo(
+            architecture = architecture.ifBlank { "unknown" },
+            name = displayName,
+            fileType = fileType,
+            quantization = fileTypeLabel(fileType),
+            contextLength = context,
+            tokenizerModel = strings["tokenizer.ggml.model"],
+            tensors = tensors,
+            splitCount = splitCount,
+            metadataBytes = position,
+            sizeBytes = source.size,
+            support = support,
+            family = family,
+            backends = backends,
+            note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "),
+        )
+    }
+
+    private fun read(n: Int): ByteArray {
+        if (n < 0) throw GgufParseException("negative read")
+        if (position > source.size - n) {
+            throw GgufParseException("file ends at ${source.size} bytes while reading $n at $position")
+        }
+        val bytes = source.read(position, n)
+        if (bytes.size != n) throw GgufParseException("short read at $position")
+        position += n
+        return bytes
+    }
+
+    private fun skip(n: Long) {
+        if (n < 0 || position > source.size - n) {
+            throw GgufParseException("file ends at ${source.size} bytes while skipping $n at $position")
+        }
+        position += n
+    }
+
+    private fun readU8(): Int = read(1)[0].toInt() and 0xff
+
+    private fun readU16(): Long {
+        val b = read(2)
+        return ((b[0].toLong() and 0xff) or ((b[1].toLong() and 0xff) shl 8))
+    }
+
+    private fun readU32(): Long {
+        val b = read(4)
+        var v = 0L
+        for (i in 0..3) v = v or ((b[i].toLong() and 0xff) shl (8 * i))
+        return v
+    }
+
+    private fun readU64(): Long {
+        val b = read(8)
+        var v = 0L
+        for (i in 0..7) v = v or ((b[i].toLong() and 0xff) shl (8 * i))
+        return v
+    }
+
+    private fun readString(): String {
+        val length = readU64()
+        if (length < 0 || length > MAX_STRING) throw GgufParseException("implausible string length $length")
+        if (length > Int.MAX_VALUE) throw GgufParseException("string too long")
+        return String(read(length.toInt()), Charsets.UTF_8)
+    }
+
+    private fun skipString() {
+        val length = readU64()
+        if (length < 0 || length > MAX_STRING) throw GgufParseException("implausible string length $length")
+        skip(length)
+    }
+
+    private fun skipValue(type: Long, depth: Int) {
+        if (depth > MAX_DEPTH) throw GgufParseException("metadata arrays nested too deeply")
+        when (type) {
+            TYPE_STRING -> skipString()
+            TYPE_ARRAY -> {
+                val elementType = readU32()
+                val count = readU64()
+                if (count < 0 || count > MAX_ARRAY) throw GgufParseException("implausible array length $count")
+                when (elementType) {
+                    TYPE_STRING -> {
+                        var i = 0L
+                        while (i < count) {
+                            skipString()
+                            i++
+                        }
+                    }
+                    TYPE_ARRAY -> {
+                        var i = 0L
+                        while (i < count) {
+                            skipValue(TYPE_ARRAY, depth + 1)
+                            i++
+                        }
+                    }
+                    else -> {
+                        val size = fixedSize(elementType)
+                            ?: throw GgufParseException("unknown metadata element type $elementType")
+                        skip(mul(count, size))
+                    }
+                }
+            }
+            else -> {
+                val size = fixedSize(type) ?: throw GgufParseException("unknown metadata type $type")
+                skip(size)
+            }
+        }
+    }
+
+    /** Reads a u32/u64 but accepts the other unsigned widths too. */
+    private fun readUnsigned(type: Long): Long = when (type) {
+        0L, 1L, 7L -> readU8().toLong()
+        2L, 3L -> readU16()
+        4L, 5L -> readU32()
+        10L, 11L -> readU64()
+        12L -> read(8).let { 0L } // double: not used for ints
+        else -> {
+            skipValue(type, 0)
+            0L
+        }
+    }
+
+    private fun fixedSize(type: Long): Long? = when (type) {
+        0L, 1L, 7L -> 1L
+        2L, 3L -> 2L
+        4L, 5L, 6L -> 4L
+        10L, 11L, 12L -> 8L
+        else -> null
+    }
+
+    private fun mul(a: Long, b: Long): Long {
+        if (a != 0L && b > Long.MAX_VALUE / a) throw GgufParseException("metadata size overflow")
+        return a * b
+    }
+
+    companion object {
+        private const val TYPE_STRING = 8L
+        private const val TYPE_ARRAY = 9L
+        private const val MAX_STRING = 32L * 1024 * 1024
+        private const val MAX_METADATA_BYTES = 32L * 1024 * 1024
+        private const val MAX_ARRAY = 20_000_000L
+        private const val MAX_TENSORS = 10_000_000L
+        private const val MAX_KV = 1_000_000L
+        private const val MAX_DIMS = 8L
+        private const val MAX_DEPTH = 4
+
+        fun parse(file: File): GgufInfo = FileSource(file).use { GgufReader(it).read() }
+
+        fun parse(bytes: ByteArray): GgufInfo = GgufReader(ByteArraySource(bytes)).read()
+
+        fun familyLabel(architecture: String): String = when (architecture) {
+            "qwen2" -> "Qwen2"
+            "lfm3" -> "LFM3"
+            "gemma4" -> "Gemma 4"
+            "llama" -> "Llama"
+            else -> architecture.ifBlank { "Unknown" }
+        }
+
+        fun supportFor(architecture: String, name: String): ModelSupport = when (architecture) {
+            "qwen2", "lfm3", "gemma4" -> ModelSupport.SUPPORTED
+            "llama" -> if (name.contains("smollm", ignoreCase = true)) {
+                ModelSupport.SUPPORTED
+            } else {
+                ModelSupport.EXPERIMENTAL
+            }
+            else -> ModelSupport.UNSUPPORTED
+        }
+
+        fun fileTypeLabel(fileType: Int): String = when (fileType) {
+            0 -> "F32"
+            1 -> "F16"
+            2 -> "Q4_0"
+            3 -> "Q4_1"
+            7 -> "Q8_0"
+            8 -> "Q5_0"
+            9 -> "Q5_1"
+            10 -> "Q2_K"
+            11 -> "Q3_K_S"
+            12 -> "Q3_K_M"
+            13 -> "Q3_K_L"
+            14 -> "Q4_K_S"
+            15 -> "Q4_K_M"
+            16 -> "Q5_K_S"
+            17 -> "Q5_K_M"
+            18 -> "Q6_K"
+            32 -> "BF16"
+            else -> if (fileType >= 0) "type $fileType" else "?"
+        }
+
+        /**
+         * The backends able to load this tensor set. GPU and DSP need every
+         * matrix quantized (Q4_0/Q5_0/Q8_0/Q4_K/Q6_K); the DSP has no Gemma 4
+         * path. A load can still refuse a file; the library records what
+         * actually loaded (PLAN.md 8).
+         */
+        fun computeBackends(architecture: String, tensors: List<GgufTensor>): Set<Backend> {
+            if (tensors.isEmpty()) return emptySet()
+            val cpu = tensors.all { it.type in CPU_TYPES }
+            val matrices = tensors.filter { it.dims.size >= 2 }
+            val quantizedMatrices = matrices.isNotEmpty() && matrices.all { it.type in MATRIX_TYPES }
+            val gpu = cpu && quantizedMatrices
+            val dsp = gpu && architecture != "gemma4"
+            return buildSet {
+                if (cpu) add(Backend.CPU)
+                if (gpu) add(Backend.GPU)
+                if (dsp) add(Backend.DSP)
+            }
+        }
+
+        private val CPU_TYPES = setOf(
+            GgufTensorType.F32,
+            GgufTensorType.F16,
+            GgufTensorType.BF16,
+            GgufTensorType.Q8_0,
+            GgufTensorType.Q4_0,
+            GgufTensorType.Q5_0,
+            GgufTensorType.Q4_K,
+            GgufTensorType.Q5_K,
+            GgufTensorType.Q6_K,
+        )
+
+        private val MATRIX_TYPES = setOf(
+            GgufTensorType.Q4_0,
+            GgufTensorType.Q5_0,
+            GgufTensorType.Q8_0,
+            GgufTensorType.Q4_K,
+            GgufTensorType.Q5_K,
+            GgufTensorType.Q6_K,
+            GgufTensorType.BF16,
+        )
+    }
+}
+
+/** GGML tensor type ids; names match ggml's enum. */
+enum class GgufTensorType(val id: Int, val label: String) {
+    F32(0, "F32"),
+    F16(1, "F16"),
+    Q4_0(2, "Q4_0"),
+    Q4_1(3, "Q4_1"),
+    Q5_0(6, "Q5_0"),
+    Q5_1(7, "Q5_1"),
+    Q8_0(8, "Q8_0"),
+    Q8_1(9, "Q8_1"),
+    Q2_K(10, "Q2_K"),
+    Q3_K(11, "Q3_K"),
+    Q4_K(12, "Q4_K"),
+    Q5_K(13, "Q5_K"),
+    Q6_K(14, "Q6_K"),
+    Q8_K(15, "Q8_K"),
+    IQ2_XXS(16, "IQ2_XXS"),
+    IQ2_XS(17, "IQ2_XS"),
+    IQ3_XXS(18, "IQ3_XXS"),
+    IQ1_S(19, "IQ1_S"),
+    IQ4_NL(20, "IQ4_NL"),
+    IQ3_S(21, "IQ3_S"),
+    IQ2_S(22, "IQ2_S"),
+    IQ4_XS(23, "IQ4_XS"),
+    I8(24, "I8"),
+    I16(25, "I16"),
+    I32(26, "I32"),
+    I64(27, "I64"),
+    F64(28, "F64"),
+    IQ1_M(29, "IQ1_M"),
+    BF16(30, "BF16"),
+    TQ1_0(34, "TQ1_0"),
+    TQ2_0(35, "TQ2_0"),
+    MXFP4(39, "MXFP4"),
+    NVFP4(40, "NVFP4"),
+    Q1_0(41, "Q1_0"),
+    UNKNOWN(-1, "?"),
+    ;
+
+    companion object {
+        fun fromId(id: Int): GgufTensorType = entries.firstOrNull { it.id == id } ?: UNKNOWN
+    }
+}

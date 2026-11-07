@@ -1,0 +1,82 @@
+{
+  "models": [
+    {
+      "id": "qwen2.5-0.5b-instruct-q4_0",
+      "name": "Qwen2.5 0.5B Instruct",
+      "family": "Qwen2",
+      "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "file": "qwen2.5-0.5b-instruct-q4_0.gguf",
+      "size": 428730208,
+      "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 32768,
+      "notes": "Smallest; a good first download"
+    },
+    {
+      "id": "qwen2.5-0.5b-instruct-q4_k_m",
+      "name": "Qwen2.5 0.5B Instruct",
+      "family": "Qwen2",
+      "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "size": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 32768,
+      "notes": "Slightly better quality than Q4_0, a little larger"
+    },
+    {
+      "id": "smollm2-1.7b-instruct-q4_k_m",
+      "name": "SmolLM2 1.7B Instruct",
+      "family": "SmolLM2",
+      "repo": "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF",
+      "revision": "2d4a76a30b4af41ecd395c35725ac11688d4cfe4",
+      "file": "smollm2-1.7b-instruct-q4_k_m.gguf",
+      "size": 1055609536,
+      "sha256": "decd2598bc2c8ed08c19adc3c8fdd461ee19ed5708679d1c54ef54a5a30d4f33",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 8192,
+      "notes": "SmolLM2; chat template checked by the engine"
+    },
+    {
+      "id": "smollm2-360m-instruct-q8_0",
+      "name": "SmolLM2 360M Instruct",
+      "family": "SmolLM2",
+      "repo": "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF",
+      "revision": "593b5a2e04c8f3e4ee880263f93e0bd2901ad47f",
+      "file": "smollm2-360m-instruct-q8_0.gguf",
+      "size": 386404992,
+      "sha256": "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 8192,
+      "notes": "Q8_0 because the official repo ships no Q4_K_M"
+    },
+    {
+      "id": "lfm3-1.7b-q4_k_m",
+      "name": "LFM3 1.7B",
+      "family": "LFM3",
+      "repo": "LiquidAI/LFM3-1.7B-GGUF",
+      "revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+      "file": "LFM3-1.7B-Q4_K_M.gguf",
+      "size": 1099627808,
+      "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 262144,
+      "notes": "LFM3 uses the family's own sampling defaults"
+    },
+    {
+      "id": "gemma-4-e2b-it-q4_0",
+      "name": "Gemma 4 E2B Instruct",
+      "family": "Gemma 4",
+      "repo": "ggml-org/gemma-4-E2B-it-GGUF",
+      "revision": "6938c58e698502037401a5f19f6905f2fb2f7dee",
+      "file": "gemma-4-E2B-it-Q4_0.gguf",
+      "size": 2841481184,
+      "sha256": "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+      "backends": ["cpu", "gpu"],
+      "context": 131072,
+      "notes": "Large; DSP is not available for Gemma 4"
+    }
+  ]
+}

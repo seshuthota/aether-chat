@@ -1,14 +1,80 @@
 package dev.aether.chatapp
 
 import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import dev.aether.chatapp.core.data.AppDatabase
+import dev.aether.chatapp.core.data.DownloadRepository
+import dev.aether.chatapp.core.data.ModelRepository
+import dev.aether.chatapp.core.data.TokenStore
 import dev.aether.chatapp.core.engine.EngineHost
-import java.io.File
+import dev.aether.chatapp.core.models.catalog.Catalog
+import dev.aether.chatapp.core.models.catalog.CatalogModel
+import dev.aether.chatapp.core.models.download.Downloader
+import dev.aether.chatapp.core.models.hf.HuggingFaceClient
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 
 /** Process-wide objects. The engine session outlives screens and rotation. */
-class AppContainer(filesDir: File) {
-    val engine = EngineHost(filesDir)
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val engine = EngineHost(appContext.filesDir)
+    val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "aether.db").build()
+    val tokenStore = TokenStore(appContext)
+
+    // Prefer IPv4: some mobile networks (including this test phone) have a
+    // broken IPv6 route to Hugging Face's CDN, and OkHttp would spend its
+    // connect timeout on IPv6 before trying IPv4. On IPv6-only networks the
+    // list holds IPv6 anyway.
+    private val dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            Dns.SYSTEM.lookup(hostname).sortedBy { it.address.size }
+    }
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .dns(dns)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    val downloadHttp: OkHttpClient = OkHttpClient.Builder()
+        .dns(dns)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        // A long download may run for minutes, but a stalled socket fails
+        // the worker after a minute instead of hanging forever.
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    val hf = HuggingFaceClient(http, token = { tokenStore.current() })
+    val downloader = Downloader(downloadHttp)
+
+    val models = ModelRepository(appContext, database.models(), engine)
+    val downloads = DownloadRepository(appContext, database.downloads())
+
+    val catalog: List<CatalogModel> by lazy { Catalog.load(appContext) }
+
+    init {
+        scope.launch { tokenStore.load() }
+        scope.launch { models.refresh() }
+    }
 }
 
 class AetherChatApp : Application() {
-    val container: AppContainer by lazy { AppContainer(filesDir) }
+    val container: AppContainer by lazy { AppContainer(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Build the container (database, token load, a first model scan) now,
+        // not on the first screen's main thread.
+        container
+    }
 }

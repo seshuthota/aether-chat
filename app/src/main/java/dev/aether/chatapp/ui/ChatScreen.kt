@@ -68,7 +68,7 @@ import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.EngineState
 
 @Composable
-fun ChatScreen(vm: ChatViewModel = viewModel()) {
+fun ChatScreen(vm: ChatViewModel = viewModel(), onOpenLibrary: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val engineState by vm.engineState.collectAsStateWithLifecycle()
 
@@ -89,6 +89,7 @@ fun ChatScreen(vm: ChatViewModel = viewModel()) {
                 onModel = { showModels = true },
                 onBackend = { showBackends = true },
                 onNew = vm::newChat,
+                onLibrary = onOpenLibrary,
                 onAbout = { showAbout = true },
             )
         },
@@ -141,6 +142,7 @@ private fun Header(
     onModel: () -> Unit,
     onBackend: () -> Unit,
     onNew: () -> Unit,
+    onLibrary: () -> Unit,
     onAbout: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -153,6 +155,7 @@ private fun Header(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Aether Chat", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = onLibrary) { Text("Library") }
                 TextButton(onClick = onNew, enabled = !state.streaming) { Text("New") }
                 TextButton(onClick = onAbout) { Text("About") }
             }

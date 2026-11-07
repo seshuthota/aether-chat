@@ -16,7 +16,6 @@ import dev.aether.chatapp.core.engine.EngineState
 import dev.aether.chatapp.core.engine.LoadOpts
 import dev.aether.chatapp.core.engine.Sampling
 import dev.aether.chatapp.core.models.LocalModel
-import dev.aether.chatapp.core.models.ModelScanner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +38,7 @@ data class ChatUiState(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AetherChatApp
     private val engine = app.container.engine
-    private val externalDir = application.getExternalFilesDir(null)
+    private val modelRepository = app.container.models
 
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
@@ -50,17 +49,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var turn = 0L
 
     init {
+        viewModelScope.launch {
+            modelRepository.models.collect { rows ->
+                val models = rows.map { it.toLocalModel() }
+                _state.update { current ->
+                    val selected = current.selectedPath
+                        ?.takeIf { path -> models.any { it.file.path == path } }
+                        ?: models.firstOrNull()?.file?.path
+                    current.copy(models = models, selectedPath = selected)
+                }
+            }
+        }
         refreshModels()
     }
 
     fun refreshModels() {
-        val models = ModelScanner.scan(getApplication<Application>().filesDir, externalDir)
-        _state.update { current ->
-            val selected = current.selectedPath
-                ?.takeIf { path -> models.any { it.file.path == path } }
-                ?: models.firstOrNull()?.file?.path
-            current.copy(models = models, selectedPath = selected)
-        }
+        viewModelScope.launch { runCatching { modelRepository.refresh() } }
     }
 
     fun selectModel(path: String) {

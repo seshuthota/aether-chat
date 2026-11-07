@@ -347,13 +347,14 @@ the backends each one was checked on.
   "notes": "Smallest; good first download" }
 ```
 
-First entries: Qwen2.5 0.5B Instruct (Q4_0 and Q4_K_M), SmolLM2 360M
-Instruct and 1.7B Instruct (Q4_K_M), LFM3 1.7B (Q4_K_M), Gemma 4 E2B it
-(Q4_K_M), taken from the GGUF files the engine's results were measured on
-(`../Aether/results/release/`). Every entry is verified in M2 by
-downloading it in the app and replying on each listed backend. Pin each
-entry to a commit (`revision`), so a repo update cannot change the file
-under it.
+First entries, shipped in `app/src/main/assets/catalog.json`: Qwen2.5 0.5B
+Instruct (Q4_0 and Q4_K_M), SmolLM2 1.7B Instruct (Q4_K_M) and 360M
+Instruct (Q8_0: the official repo ships no Q4_K_M), LFM3 1.7B (Q4_K_M) and
+Gemma 4 E2B it (Q4_0 from `ggml-org`). Each entry is pinned to a repo
+revision, file size and LFS sha256 from the Hugging Face API, so a repo
+update cannot change the file under it. Qwen Q4_0 and SmolLM2 360M Q8_0
+were downloaded and chatted with on the phone; the other entries and their
+listed backends still need the M2 verification.
 
 ### 7.3 Hugging Face client
 
@@ -512,6 +513,16 @@ matches what the cache holds. Things that break the match, and what to do:
   prompt, so the whole conversation is prefilled again. Drop several pairs
   at once (down to ~60% of the context) so this happens rarely.
 
+**Measured at M1 (SmolLM2 135M):** the next turn reused the previous
+*prompt* but not its just-generated reply. In one run the second turn
+reported `reused 33` (the first prompt) while the reply was 511 tokens; a
+turn later, `reused 560` covered the whole previous prompt including that
+reply. The likely cause is tokenization at the assistant boundary (the
+stored reply text re-encodes differently from the tokens the sampler
+produced), not the app's message list. Re-check with LFM3 and Gemma 4 in
+M3; if it persists, raise it with the engine (the app cannot fix a text
+rendering that does not re-tokenize to the cached tokens).
+
 Show the reused count in the developer overlay; it is the number that says
 whether reuse is working.
 
@@ -631,6 +642,12 @@ nothing; send the branch / commits for review.
 - **REVIEW 1.**
 
 ### M2: the model library
+
+**Implemented.** The GGUF reader, Hugging Face client, downloader/worker,
+catalog, import/delete/disk usage, Room tables and encrypted token are in
+the tree with JVM tests and a phone pass. Still open for REVIEW 2: the 1 GB
+download with a process kill and an airplane-mode pause, every catalog
+model on every listed backend, and the Room migration test.
 
 - [ ] GGUF header reader + `gguf_dump` fixtures (11.1). Check: equal to `gguf_dump` on every catalog file.
 - [ ] Hugging Face client + recorded fixtures; search and repo screens.
