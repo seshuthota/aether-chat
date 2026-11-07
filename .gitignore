@@ -7,3 +7,7 @@ build/
 *.part
 *.jks
 *.keystore
+.cxx/
+.externalNativeBuild/
+captures/
+.DS_Store

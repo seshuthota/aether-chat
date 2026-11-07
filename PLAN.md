@@ -10,8 +10,9 @@ This file is the plan. seshu builds the app; each milestone ends at a
 review checkpoint (section 12) where the work is sent back for review.
 
 Written 2026-11-07 against `aether-infer` at `a309a74` (LFM3 on the GPU and
-the DSP merged). Engine facts below are quoted from that tree; re-check
-them when the engine moves.
+the DSP merged); re-checked at `3d92d08`, which landed E1–E3 (multi-turn
+chat, conversation length, reused tokens and finish reason). Engine facts
+below are quoted from that tree; re-check them when the engine moves.
 
 ---
 
@@ -79,7 +80,11 @@ From `aether-infer/android/README.md`, `android/aether/.../Aether.kt`,
 | `Aether.open(path, cores, maxSeq)` | Load on the CPU; `cores` like `"2-7"`, one thread per core |
 | `Aether.openGpu(path, cores, maxSeq)` | Decode on the GPU (Vulkan). With `cores`, a CPU copy of the model runs the prompt (twice the memory); with `""` the GPU runs the prompt too |
 | `Aether.openDsp(path, dir, maxSeq)` | Everything on the Hexagon DSP; `dir` is a writable folder its code is written to (the app's `filesDir`) |
-| `generate(prompt, chat, temperature, topP, maxTokens, seed, onText)` | One reply. `chat = true` wraps `prompt` as **one user turn** in the family's template. `onText` receives raw UTF-8 bytes; return `false` to stop. Returns `Stats(prefillTokens, prefillMs, decodeTokens, decodeMs)` |
+| `generate(prompt, chat, temperature, topP, maxTokens, seed, onText)` | One reply. `chat = true` wraps `prompt` as **one user turn** in the family's template. A negative `temperature` or `topP` takes the family's own defaults (with `topP`, its top-k too). `onText` receives raw UTF-8 bytes; return `false` to stop |
+| `chat(messages, temperature, topP, maxTokens, seed, onText)` | Multi-turn: renders `messages` (system / user / assistant) in the family's template and streams the next reply. Successive calls reuse the KV cache of the turns before |
+| `promptLength(messages)` | The tokens `messages` take in the chat template, as `chat` would run them now |
+| `contextLength` | The `maxSeq` the session was opened with (prompt plus reply) |
+| `Stats` | `prefillTokens`, `prefillMs`, `decodeTokens`, `decodeMs`, `reusedTokens`, `replyTokens`, `finish` (length / end of turn / stop / cancelled) |
 | `setLookup(k, ngram)` | Prompt lookup decoding (faster when the reply repeats the prompt) |
 | `setHideThink(hide)` | Keeps a reasoning span out of `onText` |
 | `setThinking(Boolean?)` | The template's reasoning switch (LFM3, Gemma 4) |
@@ -115,23 +120,22 @@ hard-coded per family and checked against HF `apply_chat_template`.
 the DSP fails with "needs a build with the `hexagon` feature". A build with
 `vulkan hexagon` needs the Hexagon SDK, which is on seshu's PC.
 
-### 3.3 Gaps that matter for a chat app
+### 3.3 Gaps that mattered for a chat app
 
 | Gap | Why it matters | Where it gets fixed |
 | --- | --- | --- |
-| The AAR has no multi-turn chat: `generate` takes one prompt as one user turn | A conversation must be sent as messages and rendered by the engine's checked templates | E1 (section 5) |
-| No count of prompt tokens before generating | The engine refuses a prompt + `maxTokens` that exceeds `maxSeq`; the app must know when to drop old turns | E2 |
-| `Stats` lacks reused tokens and the finish reason | The app should show "reused 412 of 430" and know if the reply was cut by length | E3 |
+| ~~The AAR has no multi-turn chat~~ | Landed at `3d92d08`: `chat(messages)` renders the conversation in the family's template | E1 (done) |
+| ~~No count of prompt tokens before generating~~ | Landed: `promptLength(messages)` and `contextLength` | E2 (done) |
+| ~~`Stats` lacks reused tokens and the finish reason~~ | Landed: `reusedTokens`, `replyTokens`, `finish` | E3 (done) |
 | No way to ask what a model file is without loading it | The library screen should show family, quantization and which backends can run it | E4 (or the app's own header reader, section 7.4) |
 | No version on the Kotlin side | The app's About screen and bug reports should name the engine version | E5 |
 | The AAR is not published anywhere | Pinned builds need a stable place to fetch it from | E6 |
 
-The Rust API already has the pieces for E1 to E3 (`Session::chat`,
-`Message` / `Role`, `Session::prompt_len`, `Stats::reused_tokens`,
-`Stats::finish`) and keeps the KV cache between calls, so the next turn of
-a conversation runs only its new tokens. What is missing is the C ABI and
-JNI layer above them. `plans/release-and-llamacpp-compat.md` in the engine
-calls this "C API v2" (P6).
+E1 to E3 — the "C API v2" slice of the engine's P6 — landed in the engine
+at `3d92d08` (`aether_chat`, `aether_chat_prompt_len`, `AetherStatsV2`,
+`Aether.chat`, `Aether.promptLength`, `Aether.contextLength`). The engine
+keeps the KV cache between calls, so the next turn of a conversation runs
+only its new tokens. E4–E6 remain.
 
 ## 4. Consuming the AAR
 
@@ -221,21 +225,21 @@ implementation("dev.aether:aether:${providers.gradleProperty("aether.version").g
 ## 5. What the app asks of the engine (engine work, in `aether-infer`)
 
 Each item is a small change in the engine repo, with its own tests there,
-then a new AAR here. They are listed in the order the milestones need them.
-Until one lands the app uses the fallback given.
+then a new AAR here. E1–E3 landed at `3d92d08`; E4–E6 are still open.
 
-| # | Change | Shape | Needed by | Fallback until then |
+| # | Change | Shape | Needed by | Status |
 | --- | --- | --- | --- | --- |
-| E1 | Multi-turn chat in the C ABI and the AAR | `aether_chat(session, const AetherMessage *msgs, size_t n, temperature, top_p, max_tokens, seed, cb, user, stats)` with `AetherMessage { int role; const char *content; }`, wrapping `Session::chat`. Kotlin: `Aether.chat(messages: List<Message>, …)`, `Message(role, content)` | M3 | M1–M2 chat is single-turn (each message a fresh prompt), labelled so in the UI |
-| E2 | Prompt length of a conversation | `aether_chat_prompt_len(session, msgs, n, &len)` (the rendered conversation's token count, as `Session::prompt_len`); Kotlin `promptLength(messages)` | M3 | Estimate 3.5 characters per token and keep a 25% margin |
-| E3 | Richer stats | `AetherStats` gains `reused_tokens` and `finish` (length / eog / stop / cancelled); the struct gets a leading `size` field as the P6 ABI rules ask | M3 | Show prefill tokens only; treat "decode tokens == maxTokens" as cut off |
-| E4 | Inspect a model file without loading it | `aether_inspect(path, buf, cap)` writing JSON: architecture, family, file type, context length, the set of tensor types, and which backends can load it | M2 (nice to have) | The app's own GGUF header reader (section 7.4), which it needs anyway to check files before download |
+| E1 | Multi-turn chat in the C ABI and the AAR | `aether_chat(session, const AetherMessage *msgs, size_t n, temperature, top_p, max_tokens, seed, cb, user, AetherStatsV2 *stats)` with `AetherMessage { int role; const char *content; }`, wrapping `Session::chat`. Kotlin: `Aether.chat(messages, …)`, `Aether.Message(role, content)`. Negative temperature / top-p mean the family's defaults | M3 | **Landed at `3d92d08`** |
+| E2 | Prompt length of a conversation | `aether_chat_prompt_len(session, msgs, n, &len)` (the rendered conversation's token count, as `Session::chat_prompt_len`); Kotlin `promptLength(messages)`, plus `contextLength` | M3 | **Landed at `3d92d08`** |
+| E3 | Richer stats | `AetherStatsV2` (leading `size`) gains `reused_tokens`, `reply_tokens` and `finish` (length / end of turn / stop / cancelled); Kotlin `Stats(reusedTokens, replyTokens, finish)` | M3 | **Landed at `3d92d08`** |
+| E4 | Inspect a model file without loading it | `aether_inspect(path, buf, cap)` writing JSON: architecture, family, file type, context length, the set of tensor types, and which backends can load it | M2 (nice to have) | Fallback: the app's own GGUF header reader (section 7.4), which it needs anyway to check files before download |
 | E5 | Version on the Kotlin side | `Aether.version` (calls `aether_version`) | M1 | `ENGINE.md` / the dependency version string |
 | E6 | A published AAR | The engine's release job attaches `aether-<v>-android-arm64.aar` to a GitHub release (already planned in its release plan) | M5 | `engine/maven` (section 4.2) |
 
-E1 to E3 are the "C API v2" slice of the engine's P6 that a chat app
-needs; they can land as one engine PR. The existing `aether_generate`
-stays, so the engine's sample app keeps working.
+E1 to E3 were the "C API v2" slice of the engine's P6 that a chat app
+needs; they landed as one engine change, so the app can be multi-turn from
+M1 instead of M3. The existing `aether_generate` stays, so the engine's
+sample app keeps working.
 
 ## 6. Architecture
 
@@ -514,10 +518,10 @@ whether reuse is working.
 ### 9.3 Sampling and the rest
 
 - Defaults: temperature 0.7, top-p 0.9 (the sample app's), except LFM3,
-  whose family default is temperature 0.1, top-p 1.0, top-k 50. The AAR's
-  `generate` always passes a temperature and top-p (and top-k 0), so the
-  app keeps its own per-family defaults table until the AAR can pass
-  "family default" (add to E1: negative values mean "the family's").
+  whose family default is temperature 0.1, top-p 1.0, top-k 50. The AAR
+  takes a negative temperature / top-p to mean "the family's" (top-p also
+  brings the family's top-k), so the app can offer "family default" instead
+  of copying the numbers.
 - Seed: random per reply; a developer option fixes it and sets
   temperature 0 for reproducible replies.
 - Prompt lookup: off by default; a per-model toggle ("faster when quoting
@@ -621,7 +625,7 @@ nothing; send the branch / commits for review.
 ### M1: one model, one chat screen
 
 - [ ] `EngineHost` (section 6.2) with its own thread, `StateFlow` of state, `chat` as a `Flow`, `stop`, `unload`. Check: the instrumented test of 11.2 (greedy text equals `aether run`'s).
-- [ ] Compose chat screen with streaming, Stop, copy, per-reply stats; still single-turn (each message a fresh prompt, "single-turn" label until M3). Check: a reply on CPU and GPU from a model pushed by adb.
+- [ ] Compose chat screen with streaming, Stop, copy, per-reply stats; multi-turn through `Aether.chat` (E1–E3 landed at `3d92d08`). Check: a reply on CPU and GPU from a model pushed by adb; the reused count grows on the second turn.
 - [ ] Model and backend picker over the `.gguf` files found in `filesDir/models` and external files; fallback to CPU on a failed GPU / DSP load.
 - [ ] E5 in the engine (or the version from `ENGINE.md`) on an About screen.
 - **REVIEW 1.**
@@ -638,7 +642,7 @@ nothing; send the branch / commits for review.
 
 ### M3: conversations
 
-- [ ] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests), then pin or point at the new AAR.
+- [ ] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests). **Done at `3d92d08`**; pin or point at that AAR.
 - [ ] Room tables for conversations and messages; Chats screen; New chat; rename; delete.
 - [ ] Multi-turn through `Aether.chat`; length check and old-turn dropping (9.1); state of stopped / errored replies. Check: 11.2 multi-turn tests; the reused count in the overlay grows turn by turn on Qwen and SmolLM2.
 - [ ] The 9.2 cases measured on each family (stop mid-reply, edit, regenerate, thinking on / off for LFM3 and Gemma 4); write the results and the chosen defaults into `docs/reuse.md`.
@@ -677,5 +681,4 @@ nothing; send the branch / commits for review.
    `llama`-architecture models other than SmolLM2 marked experimental.
 6. Whether app speed runs are recorded in `../Aether/results/` with the
    engine's numbers, or only here.
-7. Engine asks E1–E3: **one engine PR before M3**; seshu or an engine
-   session builds it, and it is reviewed with the engine's usual checks.
+7. Engine asks E1–E3: **landed at `3d92d08`**; E4–E6 remain.
