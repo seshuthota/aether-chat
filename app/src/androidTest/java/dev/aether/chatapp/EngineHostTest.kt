@@ -32,8 +32,11 @@ class EngineHostTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun model(): LocalModel {
-        val dir = context.getExternalFilesDir(null) ?: context.filesDir
-        val file = File(dir, "test.gguf")
+        // Internal storage is the app's default (PLAN.md 7.1) and avoids the
+        // FUSE layer; scripts/phone-test.sh copies the model there.
+        val internal = File(context.filesDir, "test.gguf")
+        val file = internal.takeIf { it.isFile }
+            ?: File(context.getExternalFilesDir(null), "test.gguf")
         assumeTrue("push $file with scripts/phone-test.sh", file.isFile)
         return LocalModel(file, "test")
     }

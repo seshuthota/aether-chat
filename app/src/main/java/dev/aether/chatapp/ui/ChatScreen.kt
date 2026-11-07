@@ -207,7 +207,11 @@ private fun MessageList(state: ChatUiState, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
     LaunchedEffect(state.messages.size, last?.content?.length) {
-        if (state.messages.isNotEmpty()) listState.scrollToItem(state.messages.lastIndex)
+        if (state.messages.isNotEmpty()) {
+            // messages.size is the trailing spacer below the last reply, so
+            // scroll to it rather than the top of a tall message.
+            listState.scrollToItem(state.messages.size)
+        }
     }
 
     LazyColumn(
@@ -222,6 +226,7 @@ private fun MessageList(state: ChatUiState, modifier: Modifier = Modifier) {
         items(state.messages, key = { it.id }) { message ->
             MessageBubble(message, state.selectedModel?.name ?: "Assistant")
         }
+        item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
     }
 }
 

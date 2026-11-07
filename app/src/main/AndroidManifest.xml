@@ -5,7 +5,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Aether Chat"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Theme.AetherChat">
         <!-- libcdsprpc.so (the DSP path) is declared by the engine AAR's
              manifest. -->
         <activity
