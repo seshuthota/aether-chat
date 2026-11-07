@@ -1,5 +1,6 @@
 package dev.aether.chatapp.ui
 
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -630,7 +631,15 @@ private fun ChatSettingsDialog(
     var familyDefaults by remember(settings) { mutableStateOf(settings.useFamilyDefaults) }
     var seed by remember(settings) { mutableStateOf(settings.fixedSeed?.toString().orEmpty()) }
 
-    val maxContext = minOf(model.contextLength.takeIf { it > 0 } ?: 4096, 8192)
+    val localContext = LocalContext.current
+    val ramCap = remember(localContext) {
+        val manager = localContext.getSystemService(ActivityManager::class.java)
+        val info = ActivityManager.MemoryInfo()
+        manager?.getMemoryInfo(info)
+        if ((info.totalMem) >= 8L * 1024 * 1024 * 1024) 8192 else 4096
+    }
+    val sizeCap = if (model.sizeBytes > 2L * 1024 * 1024 * 1024) 4096 else 8192
+    val maxContext = minOf(model.contextLength.takeIf { it > 0 } ?: 4096, ramCap, sizeCap)
     val contextValue = context.toIntOrNull()
     val maxTokensValue = maxTokens.toIntOrNull()
     val temperatureValue = temperature.toFloatOrNull()
@@ -680,6 +689,12 @@ private fun ChatSettingsDialog(
                     label = { Text("Context length (tokens, max $maxContext)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "The model (${bytesLabel(model.sizeBytes)}) and its KV cache must fit; " +
+                        "this phone caps the setting at $maxContext tokens.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = prompt,
@@ -815,6 +830,12 @@ private fun BenchmarkDialog(results: List<BackendBenchmark>, onDismiss: () -> Un
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+private fun bytesLabel(value: Long): String = when {
+    value >= 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f GB", value / (1024.0 * 1024 * 1024))
+    value >= 1024L * 1024 -> String.format(Locale.US, "%.0f MB", value / (1024.0 * 1024))
+    else -> "$value B"
 }
 
 @Composable

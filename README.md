@@ -81,8 +81,7 @@ and resource shrinking.
   reused, finish, backend), Markdown (bold/italic/lists/code with Copy),
   long-press Copy / Edit / Regenerate / Delete, and a notice when older
   messages are dropped for context.
-- **Settings** per model: backend, cores, context length (capped at 8192
-  in the app), system prompt, temperature/top-p, max reply tokens,
+- **Settings** per model: backend, cores, context length (capped at 8192, or 4096 for a model over 2 GB), system prompt, temperature/top-p, max reply tokens,
   thinking (family / off / on), prompt lookup, fixed seed, and the family
   sampling defaults (LFM3 uses its own). "Measure" runs CPU/GPU/DSP and
   reports load/prefill/decode; "Unload" frees the session.
@@ -118,8 +117,7 @@ the Hugging Face client against recorded responses, the downloader over
 full disk, cancellation), conversation building, the context planner,
 Markdown parsing, stats formatting, model scanning and the catalog.
 
-`./gradlew connectedAndroidTest` (or `scripts/phone-test.sh`, still WIP for
-its model copy) includes the EngineHost wiring tests and a Room 1→2
+`./gradlew connectedAndroidTest` (or `scripts/phone-test.sh`) includes the EngineHost wiring tests and a Room 1→2
 migration test. The schema is exported in `app/schemas/`.
 
 Phone runs so far (iQOO 13, Wi-Fi): Qwen2.5 0.5B Q4_0 and SmolLM2 360M
@@ -154,7 +152,7 @@ engine/maven/              the pinned engine AAR and its POM
 engine/ENGINE.md           engine commit, features, sha256, build date
 scripts/pin-engine.sh      build and pin a new AAR
 scripts/engine-local.sh    native rebuild + install against a local engine
-scripts/phone-test.sh      instrumented tests on the phone (WIP)
+scripts/phone-test.sh      engine + migration tests on the phone
 ```
 
 `gradle.properties` holds the Compose/AGP/Kotlin versions and

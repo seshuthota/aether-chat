@@ -111,8 +111,14 @@ class AetherChatApp : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level == TRIM_MEMORY_BACKGROUND || level >= TRIM_MEMORY_RUNNING_CRITICAL) {
-            scope.launch { container.engine.unload() }
+        // TRIM_MEMORY_UI_HIDDEN (20) is not a low-memory signal: only the
+        // running-critical/background levels unload the model.
+        when (level) {
+            TRIM_MEMORY_RUNNING_CRITICAL,
+            TRIM_MEMORY_BACKGROUND,
+            TRIM_MEMORY_MODERATE,
+            TRIM_MEMORY_COMPLETE,
+            -> scope.launch { container.engine.unload() }
         }
     }
 }

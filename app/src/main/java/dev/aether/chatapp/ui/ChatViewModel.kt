@@ -272,6 +272,7 @@ class ChatViewModel(
                 )
                 assistantId = assistant.id
                 _state.update { it.copy(messages = it.messages + assistant.toUi()) }
+                models.touch(model.path)
 
                 val backend = Backend.entries.firstOrNull { it.name == modelSettings.backend } ?: Backend.CPU
                 val loaded = engine.load(

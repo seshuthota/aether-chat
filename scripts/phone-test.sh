@@ -43,10 +43,14 @@ echo "SoC temperature: ${temp:-unknown}"
 adb install -r "$root/app/build/outputs/apk/debug/app-debug.apk" >/dev/null
 adb install -r "$root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 
-# run-as needs the debug build. Stream the bytes through adb rather than
-# /data/local/tmp, which the app's uid cannot traverse.
+# run-as needs the debug build. /data/local/tmp is 0771 shell-only, so
+# open it for the app's uid to cp the file into its own files/; no stdin
+# redirection or quoting that adb's remote shell would lose.
+adb push "$model" /data/local/tmp/aether-test.gguf >/dev/null
+adb shell chmod 755 /data/local/tmp
+trap 'adb shell chmod 771 /data/local/tmp >/dev/null 2>&1 || true; adb shell rm -f /data/local/tmp/aether-test.gguf >/dev/null 2>&1 || true' EXIT
 adb shell "run-as $pkg mkdir -p files"
-adb exec-out run-as "$pkg" sh -c 'cat > files/test.gguf' < "$model"
+adb shell "run-as $pkg cp /data/local/tmp/aether-test.gguf files/test.gguf"
 host_sum=$(md5sum "$model" | cut -d' ' -f1)
 phone_sum=$(adb shell "run-as $pkg md5sum files/test.gguf" | tr -d '\r' | cut -d' ' -f1)
 [ "$host_sum" = "$phone_sum" ] || {
@@ -54,7 +58,7 @@ phone_sum=$(adb shell "run-as $pkg md5sum files/test.gguf" | tr -d '\r' | cut -d
     exit 1
 }
 
-out=$(adb shell am instrument -w -e class "$pkg.EngineHostTest" "$test_pkg/$runner")
+out=$(adb shell am instrument -w "$test_pkg/$runner")
 echo "$out"
 if echo "$out" | grep -q "FAILURES!!!"; then
     echo "instrumented tests failed" >&2

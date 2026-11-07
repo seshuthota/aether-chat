@@ -87,5 +87,6 @@ with the R8 release. Record the SoC temperature before speed checks.
 - The foreground service for long replies is not implemented; a reply that
   is still generating when Android kills the process is saved up to the
   last 500 ms and marked stopped on the next open.
-- The per-model RAM estimate for the context length is a conservative
-  8192-token cap, not a per-layer KV calculation.
+- The per-model context cap is 8192 tokens, or 4096 for a model over 2 GB
+  on an 8 GB phone: a conservative size/RAM cap, not a per-layer KV
+  calculation.
