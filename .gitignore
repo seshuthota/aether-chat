@@ -11,3 +11,4 @@ build/
 .externalNativeBuild/
 captures/
 .DS_Store
+keystore.properties

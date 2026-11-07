@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.aether.chatapp.ui.AetherChatTheme
 import dev.aether.chatapp.ui.ChatScreen
+import dev.aether.chatapp.ui.ChatsScreen
 import dev.aether.chatapp.ui.LibraryScreen
 
 class MainActivity : ComponentActivity() {
@@ -18,11 +19,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AetherChatTheme {
-                var screen by rememberSaveable { mutableStateOf("chat") }
-                if (screen == "library") {
-                    LibraryScreen(onBack = { screen = "chat" })
-                } else {
-                    ChatScreen(onOpenLibrary = { screen = "library" })
+                var route by rememberSaveable { mutableStateOf("chats") }
+                when {
+                    route == "library" -> LibraryScreen(onBack = { route = "chats" })
+                    route.startsWith("chat:") -> {
+                        val id = route.removePrefix("chat:").toLongOrNull()
+                        if (id == null) {
+                            route = "chats"
+                        } else {
+                            ChatScreen(
+                                conversationId = id,
+                                onBack = { route = "chats" },
+                                onOpenLibrary = { route = "library" },
+                            )
+                        }
+                    }
+                    else -> ChatsScreen(
+                        onOpenChat = { id -> route = "chat:$id" },
+                        onOpenLibrary = { route = "library" },
+                    )
                 }
             }
         }

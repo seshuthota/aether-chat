@@ -192,6 +192,14 @@ class EngineHost(private val filesDir: File) {
         }
     }.buffer(Channel.UNLIMITED)
 
+    /** The tokens [messages] take in the chat template of the open session. */
+    suspend fun promptLength(messages: List<ChatMessage>): Int? = withContext(dispatcher) {
+        session?.promptLength(messages.map { Aether.Message(it.role.toAether(), it.content) })
+    }
+
+    /** The context (maxSeq) of the open session, or null when nothing is loaded. */
+    suspend fun contextLength(): Int? = withContext(dispatcher) { session?.contextLength }
+
     /** Makes the engine's callback return false after the current piece. */
     fun stop() {
         stopFlag.set(true)

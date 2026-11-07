@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import dev.aether.chatapp.core.data.AppDatabase
+import dev.aether.chatapp.core.data.AppSettingsStore
+import dev.aether.chatapp.core.data.ConversationRepository
+import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.ModelRepository
 import dev.aether.chatapp.core.data.TokenStore
@@ -27,8 +30,11 @@ class AppContainer(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val engine = EngineHost(appContext.filesDir)
-    val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "aether.db").build()
+    val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "aether.db")
+        .addMigrations(MIGRATION_1_2)
+        .build()
     val tokenStore = TokenStore(appContext)
+    val appSettings = AppSettingsStore(appContext)
 
     // Prefer IPv4: some mobile networks (including this test phone) have a
     // broken IPv6 route to Hugging Face's CDN, and OkHttp would spend its
@@ -58,7 +64,12 @@ class AppContainer(context: Context) {
     val downloader = Downloader(downloadHttp)
 
     val models = ModelRepository(appContext, database.models(), engine)
-    val downloads = DownloadRepository(appContext, database.downloads())
+    val downloads = DownloadRepository(appContext, database.downloads(), appSettings)
+    val conversations = ConversationRepository(
+        database.conversations(),
+        database.messages(),
+        database.settings(),
+    )
 
     val catalog: List<CatalogModel> by lazy { Catalog.load(appContext) }
 
@@ -71,10 +82,37 @@ class AppContainer(context: Context) {
 class AetherChatApp : Application() {
     val container: AppContainer by lazy { AppContainer(this) }
 
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+    )
+    private var idleUnload: kotlinx.coroutines.Job? = null
+
     override fun onCreate() {
         super.onCreate()
         // Build the container (database, token load, a first model scan) now,
         // not on the first screen's main thread.
-        container
+        val container = container
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    idleUnload?.cancel()
+                    idleUnload = null
+                }
+
+                override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                    idleUnload = scope.launch {
+                        kotlinx.coroutines.delay(10 * 60_000L)
+                        container.engine.unload()
+                    }
+                }
+            },
+        )
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == TRIM_MEMORY_BACKGROUND || level >= TRIM_MEMORY_RUNNING_CRITICAL) {
+            scope.launch { container.engine.unload() }
+        }
     }
 }

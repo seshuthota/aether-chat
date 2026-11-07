@@ -59,6 +59,7 @@ data class LibraryUiState(
     val notice: String? = null,
     val importProgress: Pair<Long, Long?>? = null,
     val disk: DiskInfo? = null,
+    val allowMobileData: Boolean = false,
 )
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
@@ -78,6 +79,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             container.downloads.downloads.collect { rows ->
                 _state.update { it.copy(downloads = rows) }
+            }
+        }
+        viewModelScope.launch {
+            container.appSettings.allowMobileData.collect { allow ->
+                _state.update { it.copy(allowMobileData = allow) }
             }
         }
         viewModelScope.launch {
@@ -267,6 +273,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
                 .onFailure { error -> _state.update { it.copy(notice = message(error)) } }
+        }
+    }
+
+    fun setAllowMobileData(value: Boolean) {
+        viewModelScope.launch { runCatching { container.appSettings.setAllowMobileData(value) } }
+    }
+
+    fun freeMemory() {
+        viewModelScope.launch {
+            container.engine.unload()
+            _state.update { it.copy(notice = "Model memory freed.") }
         }
     }
 

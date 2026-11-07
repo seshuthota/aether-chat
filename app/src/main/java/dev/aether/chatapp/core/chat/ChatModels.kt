@@ -31,6 +31,8 @@ data class UiMessage(
     val state: MessageState = MessageState.COMPLETE,
     val stats: ChatStats? = null,
     val modelName: String? = null,
+    val position: Int = 0,
+    val backend: String? = null,
 )
 
 /**

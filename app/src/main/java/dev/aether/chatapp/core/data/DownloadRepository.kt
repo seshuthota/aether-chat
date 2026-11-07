@@ -11,10 +11,12 @@ import dev.aether.chatapp.core.models.download.DownloadWorker
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 class DownloadRepository(
     private val context: Context,
     private val dao: DownloadDao,
+    private val settings: AppSettingsStore,
 ) {
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
@@ -66,7 +68,12 @@ class DownloadRepository(
         dao.delete(id)
     }
 
-    private fun enqueue(row: DownloadEntity) {
+    private suspend fun enqueue(row: DownloadEntity) {
+        val network = if (settings.allowMobileData.first()) {
+            NetworkType.CONNECTED
+        } else {
+            NetworkType.UNMETERED
+        }
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -78,8 +85,8 @@ class DownloadRepository(
             .setConstraints(
                 Constraints.Builder()
                     // PLAN.md 7.5: unmetered unless the user allows mobile
-                    // data for this download (the setting lands in M4).
-                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    // data for downloads.
+                    .setRequiredNetworkType(network)
                     .build(),
             )
             .addTag(TAG)

@@ -9,6 +9,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.models.LocalModel
 import java.io.File
@@ -94,6 +96,9 @@ interface ModelDao {
 
     @Query("UPDATE models SET lastUsedAt = :time WHERE id = :id")
     suspend fun touch(id: String, time: Long)
+
+    @Query("UPDATE models SET backends = :bits WHERE id = :id")
+    suspend fun setBackends(id: String, bits: Int)
 }
 
 @Dao
@@ -117,8 +122,211 @@ interface DownloadDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [ModelEntity::class, DownloadEntity::class], version = 1, exportSchema = true)
+@Entity(tableName = "conversations")
+data class ConversationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val modelId: String?,
+    val modelName: String?,
+    val systemPrompt: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val trimmed: Boolean = false,
+)
+
+/** A chat row with its latest message for the Chats list. */
+data class ConversationSummary(
+    val id: Long,
+    val title: String,
+    val modelId: String?,
+    val modelName: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val lastMessage: String?,
+)
+
+@Entity(tableName = "messages", indices = [Index("conversationId")])
+data class MessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val conversationId: Long,
+    val position: Int,
+    val role: String,
+    val content: String,
+    val state: String,
+    val finish: String? = null,
+    val prefillTokens: Int? = null,
+    val reusedTokens: Int? = null,
+    val prefillMs: Double? = null,
+    val decodeTokens: Int? = null,
+    val decodeMs: Double? = null,
+    val backend: String? = null,
+    val modelName: String? = null,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "model_settings")
+data class ModelSettingsEntity(
+    @PrimaryKey val modelId: String,
+    val backend: String,
+    val cores: String,
+    val contextLength: Int,
+    val systemPrompt: String?,
+    val temperature: Float,
+    val topP: Float,
+    val maxTokens: Int,
+    val thinking: Int,
+    val lookup: Int,
+    val useFamilyDefaults: Boolean,
+    val fixedSeed: Long? = null,
+)
+
+@Dao
+interface ConversationDao {
+    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<ConversationEntity>>
+
+    @Query(
+        """
+        SELECT c.id, c.title, c.modelId, c.modelName, c.createdAt, c.updatedAt,
+               (SELECT m.content FROM messages m WHERE m.conversationId = c.id
+                ORDER BY m.position DESC LIMIT 1) AS lastMessage
+        FROM conversations c ORDER BY c.updatedAt DESC
+        """,
+    )
+    fun observeSummaries(): Flow<List<ConversationSummary>>
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    suspend fun byId(id: Long): ConversationEntity?
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    fun observe(id: Long): Flow<ConversationEntity?>
+
+    @Insert
+    suspend fun insert(conversation: ConversationEntity): Long
+
+    @Query("UPDATE conversations SET title = :title, updatedAt = :time WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String, time: Long)
+
+    @Query("UPDATE conversations SET modelId = :modelId, modelName = :modelName, updatedAt = :time WHERE id = :id")
+    suspend fun setModel(id: Long, modelId: String?, modelName: String?, time: Long)
+
+    @Query("UPDATE conversations SET systemPrompt = :prompt, updatedAt = :time WHERE id = :id")
+    suspend fun setSystemPrompt(id: Long, prompt: String?, time: Long)
+
+    @Query("UPDATE conversations SET trimmed = :trimmed WHERE id = :id")
+    suspend fun setTrimmed(id: Long, trimmed: Boolean)
+
+    @Query("UPDATE conversations SET updatedAt = :time WHERE id = :id")
+    suspend fun touch(id: Long, time: Long)
+
+    @Query("DELETE FROM conversations WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface MessageDao {
+    @Query("SELECT * FROM messages WHERE conversationId = :id ORDER BY position")
+    fun observe(id: Long): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :id ORDER BY position")
+    suspend fun list(id: Long): List<MessageEntity>
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM messages WHERE conversationId = :id")
+    suspend fun maxPosition(id: Long): Int
+
+    @Insert
+    suspend fun insert(message: MessageEntity): Long
+
+    @Query("UPDATE messages SET content = :content WHERE id = :id")
+    suspend fun updateContent(id: Long, content: String)
+
+    @Query(
+        """
+        UPDATE messages SET content = :content, state = :state, finish = :finish,
+            prefillTokens = :prefillTokens, reusedTokens = :reusedTokens, prefillMs = :prefillMs,
+            decodeTokens = :decodeTokens, decodeMs = :decodeMs, backend = :backend
+        WHERE id = :id
+        """,
+    )
+    suspend fun finish(
+        id: Long,
+        content: String,
+        state: String,
+        finish: String?,
+        prefillTokens: Int?,
+        reusedTokens: Int?,
+        prefillMs: Double?,
+        decodeTokens: Int?,
+        decodeMs: Double?,
+        backend: String?,
+    )
+
+    @Query("UPDATE messages SET state = 'STOPPED' WHERE conversationId = :id AND state = 'STREAMING'")
+    suspend fun markStreamingStopped(id: Long)
+
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM messages WHERE conversationId = :id AND position >= :position")
+    suspend fun deleteFrom(id: Long, position: Int)
+
+    @Query("DELETE FROM messages WHERE conversationId = :id")
+    suspend fun deleteAll(id: Long)
+
+    @Query("SELECT * FROM messages WHERE conversationId = :id ORDER BY position DESC LIMIT 1")
+    suspend fun last(id: Long): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE conversationId = :id AND role = 'USER' ORDER BY position DESC LIMIT 1")
+    suspend fun lastUser(id: Long): MessageEntity?
+}
+
+@Dao
+interface ModelSettingsDao {
+    @Query("SELECT * FROM model_settings WHERE modelId = :id")
+    suspend fun byId(id: String): ModelSettingsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(settings: ModelSettingsEntity)
+
+    @Query("DELETE FROM model_settings WHERE modelId = :id")
+    suspend fun delete(id: String)
+}
+
+@Database(
+    entities = [ModelEntity::class, DownloadEntity::class, ConversationEntity::class, MessageEntity::class, ModelSettingsEntity::class],
+    version = 2,
+    exportSchema = true,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun models(): ModelDao
     abstract fun downloads(): DownloadDao
+    abstract fun conversations(): ConversationDao
+    abstract fun messages(): MessageDao
+    abstract fun settings(): ModelSettingsDao
+}
+
+/** The M3 tables; model and download tables are unchanged from version 1. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `conversations` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`title` TEXT NOT NULL, `modelId` TEXT, `modelName` TEXT, `systemPrompt` TEXT, " +
+                "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `trimmed` INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `messages` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`conversationId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `role` TEXT NOT NULL, " +
+                "`content` TEXT NOT NULL, `state` TEXT NOT NULL, `finish` TEXT, `prefillTokens` INTEGER, " +
+                "`reusedTokens` INTEGER, `prefillMs` REAL, `decodeTokens` INTEGER, `decodeMs` REAL, " +
+                "`backend` TEXT, `modelName` TEXT, `createdAt` INTEGER NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_conversationId` ON `messages` (`conversationId`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `model_settings` (`modelId` TEXT PRIMARY KEY NOT NULL, " +
+                "`backend` TEXT NOT NULL, `cores` TEXT NOT NULL, `contextLength` INTEGER NOT NULL, " +
+                "`systemPrompt` TEXT, `temperature` REAL NOT NULL, `topP` REAL NOT NULL, " +
+                "`maxTokens` INTEGER NOT NULL, `thinking` INTEGER NOT NULL, `lookup` INTEGER NOT NULL, " +
+                "`useFamilyDefaults` INTEGER NOT NULL, `fixedSeed` INTEGER)",
+        )
+    }
 }

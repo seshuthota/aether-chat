@@ -3,6 +3,7 @@ package dev.aether.chatapp.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -98,6 +100,7 @@ fun LibraryScreen(vm: LibraryViewModel = viewModel(), onBack: () -> Unit) {
     }
 
     val home = state.route == LibraryRoute.Home
+    BackHandler { if (home) onBack() else vm.home() }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -161,6 +164,8 @@ fun LibraryScreen(vm: LibraryViewModel = viewModel(), onBack: () -> Unit) {
                     onResume = vm::resume,
                     onCancel = vm::cancel,
                     onDelete = { deleteTarget = it },
+                    onFreeMemory = vm::freeMemory,
+                    onAllowMobileData = vm::setAllowMobileData,
                 )
 
                 LibraryRoute.Catalog -> CatalogContent(
@@ -267,6 +272,8 @@ private fun HomeContent(
     onResume: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDelete: (ModelEntity) -> Unit,
+    onFreeMemory: () -> Unit,
+    onAllowMobileData: (Boolean) -> Unit,
 ) {
     val active = state.downloads.filter { DownloadState.active(it.state) }
     LazyColumn(
@@ -274,7 +281,13 @@ private fun HomeContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { DiskCard(state.disk) }
+        item { DiskCard(state.disk, onFreeMemory) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Allow downloads on mobile data", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Switch(checked = state.allowMobileData, onCheckedChange = onAllowMobileData)
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onCatalog, modifier = Modifier.weight(1f)) { Text("Catalog") }
@@ -315,7 +328,7 @@ private fun HomeContent(
 }
 
 @Composable
-private fun DiskCard(disk: DiskInfo?) {
+private fun DiskCard(disk: DiskInfo?, onFreeMemory: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Text("Storage", style = MaterialTheme.typography.titleSmall)
@@ -325,6 +338,7 @@ private fun DiskCard(disk: DiskInfo?) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            TextButton(onClick = onFreeMemory) { Text("Free model memory") }
         }
     }
 }

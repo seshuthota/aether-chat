@@ -7,12 +7,14 @@ Android library, the AAR).
 
 Nothing leaves the phone except the model download.
 
-**Status: M0–M2 implemented.** The app has the chat screen and `EngineHost`
-(M1) and the model library (M2): a pinned catalog, Hugging Face search, a
-GGUF header check before downloading, resumable foreground downloads with a
-SHA-256 check, import, delete, disk usage, an encrypted Hugging Face token,
-and Room tables for models and downloads. M3 (conversations) is next. The
-plan is [`PLAN.md`](PLAN.md).
+**Status: M0–M5 implemented in code.** The model library, conversations,
+per-model settings, Markdown, memory handling, the backend Measure tool
+and the release path are in the tree. M0–M2 were checked on the iQOO 13;
+the M3–M5 phone pass (conversation UI, Room migration, full settings,
+backend measurements, R8 release end-to-end) is pending because the phone
+was disconnected. Remaining work is listed in
+[`docs/manual-checks.md`](docs/manual-checks.md). The plan is
+[`PLAN.md`](PLAN.md).
 
 ## Build
 
@@ -57,73 +59,97 @@ builds the AAR at that commit in a temporary worktree, writes it and
 the features on a machine without the Hexagon SDK; DSP then fails to load
 and the app disables it.
 
-`./gradlew assembleRelease` is the R8 build (debug-signed until M5).
+**Release signing:**
 
-## The library
+```
+# keystore.properties (not committed)
+storeFile=/path/to/aether-chat.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
 
-- **Catalog** ([`app/src/main/assets/catalog.json`](app/src/main/assets/catalog.json)):
-  six models pinned by repo revision, file name, size and LFS sha256
-  (Qwen2.5 0.5B Q4_0/Q4_K_M, SmolLM2 1.7B Q4_K_M and 360M Q8_0, LFM3 1.7B
-  Q4_K_M, Gemma 4 E2B Q4_0).
-- **Search** the public Hugging Face API for GGUF repos, open a repo and
-  see its main files (split parts, `mmproj` and `mtp` heads are filtered).
-- **Header check** before downloading: the app reads the GGUF header over
-  HTTP Range requests (no tensor data, no vocabulary download) and shows
-  family, quantization, context length and the backends that can load it.
-- **Downloads** run in a WorkManager foreground worker over unmetered
-  networks: pause/resume with `Range`, a live notification with Pause /
-  Cancel, SHA-256 checked while writing, and a free-space check.
-- **Import** a `.gguf` from the system picker (copied into `files/models/`
-  with progress and a hash), **delete** a model, and see disk usage.
-- **Hugging Face token** for gated repos, encrypted with an Android
-  Keystore key and stored in DataStore; it is only sent to
-  `huggingface.co`.
+With that file `./gradlew assembleRelease` is signed with it; without it
+the R8 release falls back to the debug key. `assembleRelease` has R8 on
+and resource shrinking.
 
-The engine session still comes from the chat screen. Downloads land in
-`files/models/`, the app's internal storage (PLAN.md 7.1); `adb push` to
-`Android/data/dev.aether.chatapp/files/` is still picked up as a local
-model.
+## The app
+
+- **Chats** is the start screen: saved conversations, New chat, rename,
+  delete, last message and model.
+- **Chat** streams replies, Stop, per-reply stats (prefill, decode tok/s,
+  reused, finish, backend), Markdown (bold/italic/lists/code with Copy),
+  long-press Copy / Edit / Regenerate / Delete, and a notice when older
+  messages are dropped for context.
+- **Settings** per model: backend, cores, context length (capped at 8192
+  in the app), system prompt, temperature/top-p, max reply tokens,
+  thinking (family / off / on), prompt lookup, fixed seed, and the family
+  sampling defaults (LFM3 uses its own). "Measure" runs CPU/GPU/DSP and
+  reports load/prefill/decode; "Unload" frees the session.
+- **Library**: the pinned catalog, Hugging Face search, a remote GGUF
+  header check, resumable foreground downloads with a SHA-256 check and
+  free-space check, mobile-data toggle, import, delete, disk usage, an
+  encrypted Hugging Face token, and "Free model memory".
+- **Memory**: the model unloads after 10 minutes in the background and on
+  `onTrimMemory` critical/background. There is no foreground service for
+  replies: partial replies are saved every 500 ms and marked stopped on
+  the next open.
+
+The catalog ([`app/src/main/assets/catalog.json`](app/src/main/assets/catalog.json))
+pins six models by repo revision, size and LFS sha256 (Qwen2.5 0.5B
+Q4_0/Q4_K_M, SmolLM2 1.7B Q4_K_M and 360M Q8_0, LFM3 1.7B Q4_K_M, Gemma
+4 E2B Q4_0). Downloads land in `files/models/`; `adb push` to
+`Android/data/dev.aether.chatapp/files/` is still scanned as a local model.
+Split GGUFs are not offered, including on import.
+
+The HTTP clients prefer IPv4: the test phone's IPv6 route to Hugging Face
+times out while IPv4 works, and this made the download/search start
+immediately.
 
 ## Test
-
-JVM tests (no phone):
 
 ```
 ./gradlew test
 ```
 
-They cover the GGUF header reader against `gguf_dump --json` from
-`gguf-py`, the Hugging Face client against recorded responses, the
-downloader over `MockWebServer` (resume, a server that ignores `Range`, a
-hash mismatch, a full disk, cancellation), conversation building, stats
-formatting, model scanning and the catalog.
+46 JVM tests cover the GGUF reader against `gguf_dump --json` (`gguf-py`),
+the Hugging Face client against recorded responses, the downloader over
+`MockWebServer` (resume, a server that ignores `Range`, a hash mismatch, a
+full disk, cancellation), conversation building, the context planner,
+Markdown parsing, stats formatting, model scanning and the catalog.
 
-Phone checks used so far (iQOO 13, Wi-Fi): catalog download of Qwen2.5
-0.5B Q4_0 (409 MB, then a chat at 125 tok/s), SmolLM2 360M Q8_0 (369 MB),
-LFM3 pause/resume/cancel with the `.part` continuing from 312 MB to 372 MB,
-Hugging Face search, a remote header check, import of a local 135M model,
-token save/clear, delete and the R8 release build downloading.
+`./gradlew connectedAndroidTest` (or `scripts/phone-test.sh`, still WIP for
+its model copy) includes the EngineHost wiring tests and a Room 1→2
+migration test. The schema is exported in `app/schemas/`.
 
-Still pending for M2's review: the 1 GB download with a process kill and an
-airplane-mode pause, every catalog model on every listed backend, and the
-Room migration test. The instrumented `scripts/phone-test.sh` harness also
-needs its model-copy step finished. The phone's network has a broken IPv6
-route to Hugging Face; the app prefers IPv4 for that reason.
+Phone runs so far (iQOO 13, Wi-Fi): Qwen2.5 0.5B Q4_0 and SmolLM2 360M
+Q8_0 downloads (409/369 MB), a chat on the downloaded Qwen at 125 tok/s,
+LFM3 pause/resume/cancel (`.part` 312→372 MB), search and a remote header
+check, import, token save/clear, delete, and an R8 release download. See
+[`docs/backends.md`](docs/backends.md) and
+[`docs/reuse.md`](docs/reuse.md); the M1 reuse finding is that the next
+turn reuses the previous prompt but not the just-generated reply.
+
+Still pending: the full M3–M5 phone pass, every catalog model on every
+listed backend, the 1 GB kill/airplane download, and a real signing key.
 
 ## Layout
 
 ```
 app/src/main/java/dev/aether/chatapp/
   AppContainer.kt          process-wide engine, Room, HTTP, repositories
-  core/engine/EngineHost   the one engine thread; load, chat, stop
-  core/chat/               messages, conversation building, stats format
+  AetherChatApp.kt         Application, lifecycle memory policy (in AppContainer.kt)
+  core/engine/EngineHost   the one engine thread; load, chat, stop, promptLength
+  core/chat/               messages, context planner, stats format
   core/models/gguf/        header reader and remote Range source
   core/models/hf/          Hugging Face API
   core/models/download/    resumable downloader and its WorkManager worker
   core/models/catalog/     the bundled catalog
-  core/data/               Room, token store, model/download repositories
-  ui/                      Compose chat and library screens
-app/schemas/               exported Room schema
+  core/data/               Room (models, downloads, conversations, settings),
+                           token store, repositories
+  ui/                      Chats, Chat, Library, Markdown and settings
+app/schemas/               exported Room schemas (1 and 2)
+docs/                      manual checks, reuse notes, backend measurements
 engine/maven/              the pinned engine AAR and its POM
 engine/ENGINE.md           engine commit, features, sha256, build date
 scripts/pin-engine.sh      build and pin a new AAR

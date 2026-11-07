@@ -1,0 +1,48 @@
+package dev.aether.chatapp
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.aether.chatapp.core.data.AppDatabase
+import dev.aether.chatapp.core.data.MIGRATION_1_2
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+    private val db = "migration-test.db"
+
+    @get:Rule
+    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
+    @Test
+    fun migratesFrom1To2() {
+        helper.createDatabase(db, 1).apply {
+            execSQL(
+                "INSERT INTO models (id, name, family, architecture, fileType, path, sizeBytes, " +
+                    "sha256, source, contextLength, backends, addedAt, lastUsedAt) " +
+                    "VALUES ('m', 'Model', 'Qwen2', 'qwen2', 'Q4_0', '/m.gguf', 1, NULL, 'local', " +
+                    "4096, 7, 1, NULL)",
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(db, 2, true, MIGRATION_1_2).use { database ->
+            database.query("SELECT COUNT(*) FROM conversations").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+            database.query("SELECT COUNT(*) FROM models").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
+            }
+            database.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'model_settings'",
+            ).use { cursor ->
+                assertEquals(1, cursor.count)
+            }
+        }
+    }
+}

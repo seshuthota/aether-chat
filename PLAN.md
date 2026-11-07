@@ -589,6 +589,10 @@ action (other backend, smaller context, re-download).
   included, dropping old pairs to fit (with a fake token counter).
 - **Room**: migrations tested from M3 on (`MigrationTestHelper`), so a
   stored conversation survives app updates.
+- **Context planner and Markdown**: dropping pairs keeps the system and
+  last user messages and targets ~60% of the context; Markdown block and
+  inline parsing.
+- **Model settings defaults**: LFM3's family sampling and the context cap.
 
 ### 11.2 On the phone (instrumented tests, `./gradlew connectedAndroidTest`)
 
@@ -659,6 +663,12 @@ model on every listed backend, and the Room migration test.
 
 ### M3: conversations
 
+**Implemented; the phone pass is pending (the device disconnected before
+it).** Room conversations/messages, the Chats screen, multi-turn, the
+length planner, edit/regenerate/delete and `docs/reuse.md` are in the
+tree; the reused-count cases and the Room migration test still need the
+phone.
+
 - [ ] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests). **Done at `3d92d08`**; pin or point at that AAR.
 - [ ] Room tables for conversations and messages; Chats screen; New chat; rename; delete.
 - [ ] Multi-turn through `Aether.chat`; length check and old-turn dropping (9.1); state of stopped / errored replies. Check: 11.2 multi-turn tests; the reused count in the overlay grows turn by turn on Qwen and SmolLM2.
@@ -668,6 +678,13 @@ model on every listed backend, and the Room migration test.
 
 ### M4: settings, backends, life on a phone
 
+**Implemented; the per-catalog backend measurements and the phone pass are
+pending.** Chat settings, family sampling defaults, the Measure tool,
+Markdown, message actions, the 10-minute background unload and the
+`onTrimMemory` unload are in the tree. No foreground service was added for
+replies: partial replies are saved every 500 ms and marked stopped on the
+next open (see `docs/manual-checks.md`).
+
 - [ ] Per-model settings screen; per-family sampling defaults.
 - [ ] Measure CPU vs GPU vs DSP decode and time to first reply in the app for each catalog model (cool phone, recorded temperature), pick the default backend per family from the numbers, record them in `docs/backends.md` here (and the raw runs in `../Aether/results/` if seshu wants them with the engine's).
 - [ ] Memory: unload on `onTrimMemory` and after the idle timeout; context-length limit from available RAM.
@@ -676,6 +693,11 @@ model on every listed backend, and the Room migration test.
 - **REVIEW 4.**
 
 ### M5: a build to keep
+
+**Engine pinned and the release path is in place; the full phone pass and
+a real signing key are pending.** The release reads an optional
+`keystore.properties` (kept out of the repo) and falls back to debug
+signing without it.
 
 - [ ] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR.
 - [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name.
@@ -692,8 +714,9 @@ model on every listed backend, and the Room migration test.
 3. **Compose + Material 3, Room, WorkManager, OkHttp**, against the sample
    app's no-AndroidX style. A chat app with history and downloads is where
    these pay for themselves.
-4. Default backend: **decided from measurements in M4**; until then the
-   CPU for everything (it loads every model).
+4. Default backend: **CPU** until the whole catalog is measured; the
+   Measure tool in Chat settings runs CPU/GPU/DSP per model, and the
+   results go to `docs/backends.md`.
 5. Models outside the catalog: **allowed, with the header check**, and
    `llama`-architecture models other than SmolLM2 marked experimental.
 6. Whether app speed runs are recorded in `../Aether/results/` with the

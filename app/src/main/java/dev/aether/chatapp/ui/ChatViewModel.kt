@@ -4,197 +4,483 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.aether.chatapp.AetherChatApp
+import dev.aether.chatapp.core.chat.ChatMessage
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
 import dev.aether.chatapp.core.chat.FinishReason
 import dev.aether.chatapp.core.chat.MessageState
 import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.chat.conversationForEngine
+import dev.aether.chatapp.core.chat.planContext
+import dev.aether.chatapp.core.data.MessageEntity
+import dev.aether.chatapp.core.data.ModelEntity
+import dev.aether.chatapp.core.data.ModelSettingsEntity
+import dev.aether.chatapp.core.data.toUi
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.ChatEvent
 import dev.aether.chatapp.core.engine.EngineState
 import dev.aether.chatapp.core.engine.LoadOpts
 import dev.aether.chatapp.core.engine.Sampling
-import dev.aether.chatapp.core.models.LocalModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class BackendBenchmark(val backend: Backend, val loadMs: Long, val stats: ChatStats)
 
 data class ChatUiState(
-    val models: List<LocalModel> = emptyList(),
-    val selectedPath: String? = null,
-    val backend: Backend = Backend.CPU,
-    val cores: String = "2-7",
+    val conversationId: Long,
+    val title: String = "",
+    val systemPrompt: String? = null,
+    val model: ModelEntity? = null,
+    val models: List<ModelEntity> = emptyList(),
+    val settings: ModelSettingsEntity? = null,
     val messages: List<UiMessage> = emptyList(),
     val streaming: Boolean = false,
     val notice: String? = null,
-) {
-    val selectedModel: LocalModel? get() = models.firstOrNull { it.file.path == selectedPath }
-}
+    val trimmed: Boolean = false,
+    val benchmark: List<BackendBenchmark>? = null,
+    val benchmarkRunning: Boolean = false,
+)
 
-class ChatViewModel(application: Application) : AndroidViewModel(application) {
-    private val app = application as AetherChatApp
-    private val engine = app.container.engine
-    private val modelRepository = app.container.models
+class ChatViewModel(
+    application: Application,
+    private val conversationId: Long,
+) : AndroidViewModel(application) {
+    private val container = (application as AetherChatApp).container
+    private val engine = container.engine
+    private val conversations = container.conversations
+    private val models = container.models
 
-    private val _state = MutableStateFlow(ChatUiState())
+    private val _state = MutableStateFlow(ChatUiState(conversationId))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
     val engineState: StateFlow<EngineState> = engine.state
 
-    private var nextId = 1L
     private var chatJob: Job? = null
     private var turn = 0L
 
     init {
         viewModelScope.launch {
-            modelRepository.models.collect { rows ->
-                val models = rows.map { it.toLocalModel() }
-                _state.update { current ->
-                    val selected = current.selectedPath
-                        ?.takeIf { path -> models.any { it.file.path == path } }
-                        ?: models.firstOrNull()?.file?.path
-                    current.copy(models = models, selectedPath = selected)
+            conversations.observeConversation(conversationId).collect { conversation ->
+                if (conversation == null) return@collect
+                val model = conversation.modelId?.let { models.byId(it) }
+                val settings = model?.let { conversations.settingsFor(it) }
+                _state.update {
+                    it.copy(
+                        title = conversation.title,
+                        systemPrompt = conversation.systemPrompt,
+                        model = model,
+                        settings = settings,
+                        trimmed = conversation.trimmed,
+                    )
                 }
             }
         }
-        refreshModels()
+        viewModelScope.launch {
+            conversations.observeMessages(conversationId).collect { rows ->
+                if (!_state.value.streaming) {
+                    _state.update { it.copy(messages = rows.map(MessageEntity::toUi)) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            models.models.collect { rows -> _state.update { it.copy(models = rows) } }
+        }
+        viewModelScope.launch {
+            conversations.markStreamingStopped(conversationId)
+            _state.update {
+                it.copy(messages = conversations.listMessages(conversationId).map(MessageEntity::toUi))
+            }
+        }
     }
 
-    fun refreshModels() {
-        viewModelScope.launch { runCatching { modelRepository.refresh() } }
+    fun send(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _state.value.streaming) return
+        startTurn(clean, addUser = true)
     }
 
-    fun selectModel(path: String) {
-        _state.update { if (it.streaming) it else it.copy(selectedPath = path) }
+    fun stop() = engine.stop()
+
+    fun regenerate(messageId: Long) {
+        if (_state.value.streaming) return
+        val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        if (message.role != ChatRole.ASSISTANT) return
+        viewModelScope.launch {
+            conversations.deleteFrom(conversationId, message.position)
+            val lastUser = conversations.lastUser(conversationId) ?: return@launch
+            _state.update { current ->
+                current.copy(messages = current.messages.filter { it.position < message.position })
+            }
+            startTurn(lastUser.content, addUser = false)
+        }
     }
 
-    fun selectBackend(backend: Backend) {
-        _state.update { if (it.streaming) it else it.copy(backend = backend) }
+    fun editMessage(messageId: Long, newText: String) {
+        if (_state.value.streaming) return
+        val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        if (message.role != ChatRole.USER) return
+        val clean = newText.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            conversations.updateContent(messageId, clean)
+            conversations.deleteFrom(conversationId, message.position + 1)
+            _state.update { current ->
+                current.copy(
+                    messages = current.messages
+                        .filter { it.position <= message.position }
+                        .map { if (it.id == messageId) it.copy(content = clean) else it },
+                )
+            }
+            startTurn(clean, addUser = false)
+        }
+    }
+
+    fun deleteMessage(messageId: Long) {
+        if (_state.value.streaming) return
+        viewModelScope.launch {
+            conversations.deleteMessage(messageId)
+            _state.update { current -> current.copy(messages = current.messages.filterNot { it.id == messageId }) }
+        }
+    }
+
+    fun selectModel(modelId: String) {
+        if (_state.value.streaming) return
+        val model = _state.value.models.firstOrNull { it.id == modelId } ?: return
+        viewModelScope.launch {
+            conversations.setModel(conversationId, model)
+            val settings = conversations.settingsFor(model)
+            _state.update { it.copy(model = model, settings = settings) }
+            engine.unload()
+        }
+    }
+
+    fun setBackend(backend: Backend) {
+        val settings = _state.value.settings ?: return
+        saveSettings(settings.copy(backend = backend.name), _state.value.systemPrompt)
+    }
+
+    fun saveSettings(settings: ModelSettingsEntity, systemPrompt: String?) {
+        viewModelScope.launch {
+            conversations.saveSettings(settings)
+            conversations.setSystemPrompt(conversationId, systemPrompt)
+            _state.update {
+                it.copy(
+                    settings = settings,
+                    systemPrompt = systemPrompt?.takeIf { prompt -> prompt.isNotBlank() },
+                    notice = "Settings saved.",
+                )
+            }
+            engine.unload()
+        }
+    }
+
+    fun unloadModel() {
+        viewModelScope.launch {
+            engine.unload()
+            _state.update { it.copy(notice = "Model unloaded.") }
+        }
+    }
+
+    fun benchmark() {
+        val current = _state.value
+        if (current.streaming || current.benchmarkRunning) return
+        val model = current.model ?: return
+        val settings = current.settings ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(benchmarkRunning = true, benchmark = null, notice = "Measuring backends…") }
+            val results = mutableListOf<BackendBenchmark>()
+            for (backend in Backend.entries) {
+                try {
+                    val loaded = engine.load(
+                        model.toLocalModel(),
+                        backend,
+                        LoadOpts(cores = settings.cores, maxSeq = settings.contextLength),
+                    )
+                    if (loaded.isFailure) continue
+                    val events = engine.chat(
+                        listOf(ChatMessage(ChatRole.USER, "Reply with one short sentence.")),
+                        Sampling(temperature = 0f, topP = 0f, maxTokens = 32, seed = 1),
+                    ).toList()
+                    val stats = events.filterIsInstance<ChatEvent.Done>().lastOrNull()?.stats
+                    if (stats != null) {
+                        results += BackendBenchmark(backend, loaded.getOrThrow().info.loadMs, stats)
+                    }
+                } catch (e: Exception) {
+                    // A backend that cannot run this model is simply absent.
+                } finally {
+                    engine.unload()
+                }
+            }
+            _state.update {
+                it.copy(
+                    benchmarkRunning = false,
+                    benchmark = results,
+                    notice = if (results.isEmpty()) "No backend loaded the model." else "Benchmark done.",
+                )
+            }
+        }
+    }
+
+    fun dismissBenchmark() {
+        _state.update { it.copy(benchmark = null) }
     }
 
     fun dismissNotice() {
         _state.update { it.copy(notice = null) }
     }
 
-    fun newChat() {
-        turn++
-        if (_state.value.streaming) {
-            engine.stop()
-            chatJob?.cancel()
-        }
-        _state.update { it.copy(messages = emptyList(), streaming = false, notice = null) }
-    }
-
-    fun stop() = engine.stop()
-
-    fun send(raw: String) {
-        val text = raw.trim()
+    private fun startTurn(text: String, addUser: Boolean) {
         val current = _state.value
-        if (text.isEmpty() || current.streaming) return
-        val model = current.selectedModel
-        if (model == null) {
-            _state.update {
-                it.copy(notice = "No model. Push a .gguf into Android/data/dev.aether.chatapp/files/ and reopen the app.")
-            }
+        val model = current.model
+        val modelSettings = current.settings
+        if (model == null || modelSettings == null) {
+            _state.update { it.copy(notice = "Pick a model first.") }
             return
         }
-
-        val user = UiMessage(nextId++, ChatRole.USER, text)
-        val assistantId = nextId++
         val myTurn = ++turn
-        engine.resetStop()
-        _state.update {
-            it.copy(
-                messages = it.messages + user + UiMessage(
-                    assistantId,
+        _state.update { it.copy(streaming = true, notice = null) }
+        chatJob = viewModelScope.launch {
+            var assistantId: Long? = null
+            var assistantContent = ""
+            var finished = false
+            try {
+                if (addUser) {
+                    val user = conversations.append(
+                        conversationId,
+                        ChatRole.USER,
+                        text,
+                        MessageState.COMPLETE,
+                        model.name,
+                    )
+                    conversations.titleIfNew(conversationId, text)
+                    _state.update { it.copy(messages = it.messages + user.toUi()) }
+                }
+                val assistant = conversations.append(
+                    conversationId,
                     ChatRole.ASSISTANT,
                     "",
                     MessageState.STREAMING,
-                    modelName = model.name,
-                ),
-                streaming = true,
-                notice = null,
-            )
-        }
+                    model.name,
+                )
+                assistantId = assistant.id
+                _state.update { it.copy(messages = it.messages + assistant.toUi()) }
 
-        chatJob = viewModelScope.launch {
-            try {
-                val loaded = engine.load(model, current.backend, LoadOpts(cores = current.cores))
-                    .getOrElse { error ->
-                        finishAssistant(assistantId, MessageState.ERROR, error.message ?: "Could not load the model")
-                        _state.update { it.copy(notice = error.message ?: "Could not load the model") }
-                        return@launch
+                val backend = Backend.entries.firstOrNull { it.name == modelSettings.backend } ?: Backend.CPU
+                val loaded = engine.load(
+                    model.toLocalModel(),
+                    backend,
+                    LoadOpts(cores = modelSettings.cores, maxSeq = modelSettings.contextLength),
+                )
+                if (loaded.isFailure) {
+                    val message = loaded.exceptionOrNull()?.message ?: "Could not load the model."
+                    conversations.finish(assistant.id, message, MessageState.ERROR, null, backend.name)
+                    finished = true
+                    _state.update { state ->
+                        state.copy(
+                            notice = message,
+                            messages = replace(state.messages, assistant.id, message, MessageState.ERROR, null),
+                        )
                     }
-                if (loaded.fallbackFrom != null) {
+                    return@launch
+                }
+
+                val notices = mutableListOf<String>()
+                val info = loaded.getOrThrow()
+                val actualBackend = info.info.backend
+                if (info.fallbackFrom != null) {
+                    notices += "${info.fallbackFrom.label} could not load ${model.name}; running on CPU. " +
+                        info.fallbackError.orEmpty()
+                    models.clearBackend(model.id, info.fallbackFrom)
+                    val cpuSettings = modelSettings.copy(backend = Backend.CPU.name)
+                    conversations.saveSettings(cpuSettings)
+                    _state.update { it.copy(settings = cpuSettings) }
+                }
+
+                val body = conversationForEngine(_state.value.messages)
+                val context = engine.contextLength() ?: modelSettings.contextLength
+                val plan = planContext(
+                    systemPrompt = _state.value.systemPrompt,
+                    messages = body,
+                    contextTokens = context,
+                    maxTokens = modelSettings.maxTokens,
+                ) { engine.promptLength(it) ?: 0 }
+                if (!plan.fits) {
+                    val message = "The last message is too long for the model's context " +
+                        "(${plan.promptTokens} + ${modelSettings.maxTokens} > $context)."
+                    conversations.finish(assistant.id, message, MessageState.ERROR, null, actualBackend.name)
+                    finished = true
+                    _state.update { state ->
+                        state.copy(
+                            notice = message,
+                            messages = replace(state.messages, assistant.id, message, MessageState.ERROR, null),
+                        )
+                    }
+                    return@launch
+                }
+                if (plan.droppedPairs > 0) {
+                    conversations.setTrimmed(conversationId, true)
+                    notices += "Older messages are out of the model's memory."
+                }
+                if (notices.isNotEmpty()) {
                     _state.update {
                         it.copy(
-                            notice = "${loaded.fallbackFrom.label} could not load ${model.name}; running on CPU. " +
-                                loaded.fallbackError.orEmpty(),
+                            notice = notices.joinToString(" ").trim(),
+                            trimmed = plan.droppedPairs > 0 || it.trimmed,
                         )
                     }
                 }
 
-                val history = conversationForEngine(_state.value.messages)
-                engine.chat(history, Sampling()).collect { event ->
+                var lastSave = 0L
+                engine.chat(plan.messages, modelSettings.toSampling()).collect { event ->
                     when (event) {
-                        is ChatEvent.Text -> appendTo(assistantId, event.text)
+                        is ChatEvent.Text -> {
+                            assistantContent += event.text
+                            _state.update { state ->
+                                state.copy(
+                                    messages = replace(
+                                        state.messages,
+                                        assistant.id,
+                                        assistantContent,
+                                        MessageState.STREAMING,
+                                        null,
+                                    ),
+                                )
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastSave > 500) {
+                                lastSave = now
+                                conversations.updateContent(assistant.id, assistantContent)
+                            }
+                        }
+
                         is ChatEvent.Done -> {
-                            val state = if (event.stats.finish == FinishReason.CANCELLED) {
+                            val messageState = if (event.stats.finish == FinishReason.CANCELLED) {
                                 MessageState.STOPPED
                             } else {
                                 MessageState.COMPLETE
                             }
-                            completeAssistant(assistantId, state, event.stats)
-                        }
-                        is ChatEvent.Failed -> {
-                            finishAssistant(
-                                assistantId,
-                                MessageState.ERROR,
-                                event.error.message ?: event.error.javaClass.simpleName,
+                            conversations.finish(
+                                assistant.id,
+                                assistantContent,
+                                messageState,
+                                event.stats,
+                                actualBackend.name,
                             )
-                            _state.update { it.copy(notice = event.error.message ?: "Generation failed") }
+                            finished = true
+                            _state.update { state ->
+                                state.copy(
+                                    messages = replace(
+                                        state.messages,
+                                        assistant.id,
+                                        assistantContent,
+                                        messageState,
+                                        event.stats,
+                                        actualBackend.name,
+                                    ),
+                                    streaming = false,
+                                )
+                            }
+                            conversations.touch(conversationId)
+                        }
+
+                        is ChatEvent.Failed -> {
+                            val message = event.error.message ?: event.error.javaClass.simpleName
+                            val content = assistantContent.ifBlank { message }
+                            conversations.finish(
+                                assistant.id,
+                                content,
+                                MessageState.ERROR,
+                                null,
+                                actualBackend.name,
+                            )
+                            finished = true
+                            _state.update { state ->
+                                state.copy(
+                                    notice = message,
+                                    messages = replace(
+                                        state.messages,
+                                        assistant.id,
+                                        content,
+                                        MessageState.ERROR,
+                                        null,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = e.message ?: e.javaClass.simpleName
+                val id = assistantId
+                if (id != null) {
+                    withContext(NonCancellable) {
+                        conversations.finish(
+                            id,
+                            assistantContent.ifBlank { message },
+                            MessageState.ERROR,
+                            null,
+                            null,
+                        )
+                    }
+                }
+                _state.update { it.copy(notice = message) }
             } finally {
+                val id = assistantId
+                if (!finished && id != null) {
+                    withContext(NonCancellable) {
+                        conversations.finish(id, assistantContent, MessageState.STOPPED, null, null)
+                    }
+                    _state.update { state ->
+                        state.copy(
+                            messages = replace(
+                                state.messages,
+                                id,
+                                assistantContent,
+                                MessageState.STOPPED,
+                                null,
+                            ),
+                        )
+                    }
+                }
                 if (turn == myTurn) _state.update { it.copy(streaming = false) }
             }
         }
     }
 
-    private fun appendTo(id: Long, text: String) {
-        _state.update { current ->
-            current.copy(messages = current.messages.map { if (it.id == id) it.copy(content = it.content + text) else it })
-        }
+    private fun replace(
+        messages: List<UiMessage>,
+        id: Long,
+        content: String,
+        state: MessageState,
+        stats: ChatStats?,
+        backend: String? = null,
+    ): List<UiMessage> = messages.map {
+        if (it.id == id) it.copy(content = content, state = state, stats = stats, backend = backend) else it
     }
 
-    private fun completeAssistant(id: Long, state: MessageState, stats: ChatStats) {
-        _state.update { current ->
-            current.copy(
-                messages = current.messages.map {
-                    if (it.id == id) it.copy(state = state, stats = stats) else it
-                },
-            )
-        }
-    }
-
-    private fun finishAssistant(id: Long, state: MessageState, text: String) {
-        _state.update { current ->
-            current.copy(
-                messages = current.messages.map {
-                    if (it.id != id) {
-                        it
-                    } else {
-                        val content = if (it.content.isBlank()) text else it.content + "\n\n" + text
-                        it.copy(content = content, state = state)
-                    }
-                },
-            )
-        }
-    }
+    private fun ModelSettingsEntity.toSampling(): Sampling = Sampling(
+        temperature = if (useFamilyDefaults) -1f else temperature,
+        topP = if (useFamilyDefaults) -1f else topP,
+        maxTokens = maxTokens,
+        seed = fixedSeed ?: 0L,
+        lookup = lookup,
+        hideThink = true,
+        thinking = when (thinking) {
+            -1 -> null
+            0 -> false
+            else -> true
+        },
+    )
 
     override fun onCleared() {
         engine.stop()

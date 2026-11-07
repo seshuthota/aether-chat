@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
+import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.EngineHost
 import dev.aether.chatapp.core.models.ModelScanner
 import dev.aether.chatapp.core.models.gguf.GgufParseException
@@ -27,6 +28,8 @@ class ModelRepository(
 ) {
     val models: Flow<List<ModelEntity>> = dao.observeAll()
 
+    suspend fun byId(id: String): ModelEntity? = dao.byId(id)
+
     /** Inserts .gguf files put on the phone outside the app (adb push). */
     suspend fun refresh() = withContext(Dispatchers.IO) {
         for (local in ModelScanner.scan(context.filesDir, context.getExternalFilesDir(null))) {
@@ -41,6 +44,13 @@ class ModelRepository(
     suspend fun touch(path: String) {
         val row = dao.byPath(path) ?: return
         dao.touch(row.id, System.currentTimeMillis())
+    }
+
+    /** Removes a backend that the engine refused, so the library shows what loaded. */
+    suspend fun clearBackend(modelId: String, backend: Backend) {
+        val row = dao.byId(modelId) ?: return
+        val bit = setOf(backend).toBits()
+        dao.setBackends(modelId, row.backends and bit.inv())
     }
 
     suspend fun delete(model: ModelEntity) {
