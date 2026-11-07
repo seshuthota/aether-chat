@@ -3,6 +3,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// About-screen facts from the pinned engine. E5 (Aether.version) is not in
+// the AAR yet, so the build reads ENGINE.md instead (PLAN.md 5, 10.6).
+val engineMd = rootProject.file("engine/ENGINE.md")
+fun engineFact(label: String): String =
+    engineMd.takeIf { it.isFile }
+        ?.readLines()
+        ?.firstOrNull { it.startsWith("- $label:") }
+        ?.substringAfter(':')
+        ?.trim()
+        ?.trim('`')
+        ?: "unknown"
+
 android {
     namespace = "dev.aether.chatapp"
     compileSdk = 36
@@ -15,10 +27,17 @@ android {
         versionCode = 1
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "ENGINE_VERSION", "\"${engineFact("Version")}\"")
+        buildConfigField("String", "ENGINE_COMMIT", "\"${engineFact("Engine commit")}\"")
+        buildConfigField("String", "ENGINE_FEATURES", "\"${engineFact("Features")}\"")
+        buildConfigField("String", "ENGINE_SHA256", "\"${engineFact("SHA-256")}\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     buildTypes {
@@ -53,6 +72,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     implementation("dev.aether:aether:${providers.gradleProperty("aether.version").get()}")
+
+    testImplementation("junit:junit:4.13.2")
+
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

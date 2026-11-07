@@ -1,0 +1,242 @@
+package dev.aether.chatapp.core.engine
+
+import dev.aether.Aether
+import dev.aether.Utf8Stream
+import dev.aether.chatapp.core.chat.ChatMessage
+import dev.aether.chatapp.core.chat.ChatRole
+import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.FinishReason
+import dev.aether.chatapp.core.models.LocalModel
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlin.coroutines.CoroutineContext
+
+enum class Backend(val label: String) { CPU("CPU"), GPU("GPU"), DSP("DSP") }
+
+data class LoadOpts(val cores: String = "2-7", val maxSeq: Int = 4096)
+
+data class EngineInfo(
+    val modelName: String,
+    val backend: Backend,
+    val loadMs: Long,
+    val promptOnCpu: Boolean,
+    val contextLength: Int,
+)
+
+data class Loaded(
+    val info: EngineInfo,
+    val fallbackFrom: Backend? = null,
+    val fallbackError: String? = null,
+)
+
+sealed interface EngineState {
+    data object Idle : EngineState
+    data class Loading(val modelName: String, val backend: Backend) : EngineState
+    data class Ready(val info: EngineInfo) : EngineState
+    data class Generating(val info: EngineInfo) : EngineState
+    data class Failed(val message: String, val modelName: String?, val backend: Backend?) : EngineState
+}
+
+data class Sampling(
+    val temperature: Float = 0.7f,
+    val topP: Float = 0.9f,
+    val maxTokens: Int = 512,
+    val seed: Long = 0L,
+    val lookup: Int = 0,
+    val hideThink: Boolean = true,
+    val thinking: Boolean? = null,
+)
+
+sealed interface ChatEvent {
+    data class Text(val text: String) : ChatEvent
+    data class Done(val stats: ChatStats) : ChatEvent
+    data class Failed(val error: Throwable) : ChatEvent
+}
+
+/**
+ * The only class that touches dev.aether.Aether. Every engine call runs on
+ * one dedicated thread: the engine pins the thread that opens a session and
+ * must be called from that thread afterwards.
+ *
+ * One session at a time; [load] closes the current one when the model,
+ * backend or options change, and reuses it otherwise (so the KV cache
+ * survives between turns).
+ */
+class EngineHost(private val filesDir: File) {
+    private val thread = Executors.newSingleThreadExecutor { Thread(it, "aether-engine") }
+    private val dispatcher: CoroutineContext = thread.asCoroutineDispatcher()
+
+    private val _state = MutableStateFlow<EngineState>(EngineState.Idle)
+    val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    private var session: Aether? = null
+    private var info: EngineInfo? = null
+    private var loadedKey: String? = null
+    private val stopFlag = AtomicBoolean(false)
+
+    suspend fun load(model: LocalModel, backend: Backend, opts: LoadOpts = LoadOpts()): Result<Loaded> =
+        withContext(dispatcher) {
+            val key = "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}"
+            val current = info
+            if (session != null && loadedKey == key && current != null) {
+                _state.value = EngineState.Ready(current)
+                return@withContext Result.success(Loaded(current))
+            }
+
+            closeLocked()
+            _state.value = EngineState.Loading(model.name, backend)
+            val started = System.nanoTime()
+            try {
+                val loaded = openInfo(model, backend, opts, started)
+                Result.success(Loaded(loaded))
+            } catch (e: Exception) {
+                if (backend == Backend.CPU) {
+                    fail(e, model, backend)
+                    Result.failure(e)
+                } else {
+                    // PLAN.md 8: a backend that cannot load this model falls
+                    // back to the CPU and the UI says so.
+                    try {
+                        val loaded = openInfo(model, Backend.CPU, opts, System.nanoTime())
+                        Result.success(Loaded(loaded, fallbackFrom = backend, fallbackError = e.message))
+                    } catch (cpu: Exception) {
+                        fail(cpu, model, backend)
+                        Result.failure(cpu)
+                    }
+                }
+            }
+        }
+
+    private fun openInfo(model: LocalModel, backend: Backend, opts: LoadOpts, started: Long): EngineInfo {
+        session = when (backend) {
+            Backend.CPU -> Aether.open(model.file.path, opts.cores, opts.maxSeq)
+            Backend.GPU -> Aether.openGpu(model.file.path, opts.cores, opts.maxSeq)
+            Backend.DSP -> Aether.openDsp(model.file.path, filesDir.path, opts.maxSeq)
+        }
+        val s = session ?: error("engine returned no session")
+        val loaded = EngineInfo(
+            modelName = model.name,
+            backend = backend,
+            loadMs = (System.nanoTime() - started) / 1_000_000,
+            promptOnCpu = s.promptOnCpu,
+            contextLength = s.contextLength,
+        )
+        info = loaded
+        loadedKey = "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}"
+        _state.value = EngineState.Ready(loaded)
+        return loaded
+    }
+
+    private fun fail(e: Exception, model: LocalModel, backend: Backend) {
+        closeLocked()
+        _state.value = EngineState.Failed(
+            message = e.message ?: e.javaClass.simpleName,
+            modelName = model.name,
+            backend = backend,
+        )
+    }
+
+    fun chat(messages: List<ChatMessage>, sampling: Sampling = Sampling()): Flow<ChatEvent> = callbackFlow {
+        val out = this
+        val open = AtomicBoolean(true)
+        val job = launch(dispatcher) {
+            val s = session
+            if (s == null) {
+                out.trySend(ChatEvent.Failed(IllegalStateException("No model loaded")))
+                close()
+                return@launch
+            }
+            info?.let { _state.value = EngineState.Generating(it) }
+            val utf8 = Utf8Stream()
+            try {
+                s.setLookup(sampling.lookup)
+                s.setHideThink(sampling.hideThink)
+                s.setThinking(sampling.thinking)
+                val engineMessages = messages.map { Aether.Message(it.role.toAether(), it.content) }
+                val stats = s.chat(
+                    engineMessages,
+                    sampling.temperature,
+                    sampling.topP,
+                    sampling.maxTokens,
+                    sampling.seed,
+                    Aether.OnText { bytes ->
+                        val text = utf8.feed(bytes)
+                        if (text.isNotEmpty()) out.trySend(ChatEvent.Text(text))
+                        !stopFlag.get() && open.get()
+                    },
+                )
+                out.trySend(ChatEvent.Done(stats.toChatStats()))
+            } catch (e: Throwable) {
+                out.trySend(ChatEvent.Failed(e))
+            } finally {
+                _state.value = info?.let { EngineState.Ready(it) } ?: EngineState.Idle
+                close()
+            }
+        }
+        awaitClose {
+            open.set(false)
+            stopFlag.set(true)
+            job.cancel()
+        }
+    }.buffer(Channel.UNLIMITED)
+
+    /** Makes the engine's callback return false after the current piece. */
+    fun stop() {
+        stopFlag.set(true)
+    }
+
+    /** Clears a Stop from the previous turn, before a new one starts. */
+    fun resetStop() {
+        stopFlag.set(false)
+    }
+
+    suspend fun unload() = withContext(dispatcher) {
+        closeLocked()
+        _state.value = EngineState.Idle
+    }
+
+    fun shutdown() {
+        thread.execute { session?.close() }
+        thread.shutdown()
+    }
+
+    private fun closeLocked() {
+        session?.close()
+        session = null
+        info = null
+        loadedKey = null
+    }
+}
+
+private fun ChatRole.toAether(): Aether.Role = when (this) {
+    ChatRole.SYSTEM -> Aether.Role.SYSTEM
+    ChatRole.USER -> Aether.Role.USER
+    ChatRole.ASSISTANT -> Aether.Role.ASSISTANT
+}
+
+private fun Aether.Stats.toChatStats(): ChatStats = ChatStats(
+    prefillTokens = prefillTokens,
+    prefillMs = prefillMs,
+    decodeTokens = decodeTokens,
+    decodeMs = decodeMs,
+    reusedTokens = reusedTokens,
+    replyTokens = replyTokens,
+    finish = when (finish) {
+        Aether.Finish.LENGTH -> FinishReason.LENGTH
+        Aether.Finish.END_OF_TURN -> FinishReason.END_OF_TURN
+        Aether.Finish.STOP -> FinishReason.STOP
+        Aether.Finish.CANCELLED -> FinishReason.CANCELLED
+    },
+)

@@ -7,10 +7,11 @@ Android library, the AAR).
 
 Nothing leaves the phone except the model download.
 
-**Status: M0.** The engine's sample screen runs as this app, under the
-separate id `dev.aether.chatapp`, with Compose and Material 3 turned on.
-M1 replaces it with `EngineHost` and the Compose chat screen. The plan is
-[`PLAN.md`](PLAN.md).
+**Status: M0 and M1 implemented.** The app runs multi-turn chats with
+streaming, Stop, copy, per-reply stats, a model/backend picker and CPU
+fallback, and an About screen with the pinned engine facts. The M1 phone
+checks (the instrumented test and the golden `aether run` comparison) are
+pending a device. M2 is the model library. The plan is [`PLAN.md`](PLAN.md).
 
 ## Build
 
@@ -57,9 +58,9 @@ and the app disables it.
 
 `./gradlew assembleRelease` is the R8 build (debug-signed until M5).
 
-## Run the M0 bench screen
+## Use
 
-It lists `.gguf` files in the app's internal `files/` and in
+The app lists `.gguf` files in `files/models/`, `files/` and
 `Android/data/dev.aether.chatapp/files/`; the shared folder is easiest for
 `adb`:
 
@@ -67,19 +68,52 @@ It lists `.gguf` files in the app's internal `files/` and in
 adb push model.gguf /sdcard/Android/data/dev.aether.chatapp/files/
 ```
 
+Pick a model and a backend with the chips in the top bar. GPU and DSP fall
+back to the CPU when the engine refuses the model, and the notice above the
+input says so. Long-press a reply to copy it; New starts a fresh
+conversation. The model stays loaded across rotation and while the chat is
+open (one session at a time).
+
 The engine's sample app (`dev.aether.chat`) and this one
 (`dev.aether.chatapp`) can be installed side by side.
+
+## Test
+
+JVM tests (no phone): GGUF-free chat logic, stats formatting and model
+scanning.
+
+```
+./gradlew test
+```
+
+Phone tests: pushes SmolLM2 135M Q4_0 (or the file given as an argument) to
+the app's external files, takes the shared phone lock, then runs the
+instrumented EngineHost test.
+
+```
+scripts/phone-test.sh [model.gguf]
+```
+
+The engine's sample screen is no longer part of the app; M0's proof that
+the AAR/JNI works is the M1 test plus the release build that keeps the
+native methods.
 
 ## Layout
 
 ```
-app/                 the Android app (Compose, `dev.aether.chatapp`)
-engine/maven/        the pinned engine AAR and its POM
-engine/ENGINE.md     engine commit, features, sha256, build date
-scripts/pin-engine.sh    build and pin a new AAR
-scripts/engine-local.sh  native rebuild + install against a local engine
+app/src/main/java/dev/aether/chatapp/
+  AppContainer.kt          process-wide EngineHost
+  core/engine/EngineHost   the one engine thread; load, chat, stop
+  core/chat/               messages, conversation building, stats format
+  core/models/             .gguf scanning
+  ui/                      Compose chat screen and ViewModel
+engine/maven/              the pinned engine AAR and its POM
+engine/ENGINE.md           engine commit, features, sha256, build date
+scripts/pin-engine.sh      build and pin a new AAR
+scripts/engine-local.sh    native rebuild + install against a local engine
+scripts/phone-test.sh      instrumented tests on the phone
 ```
 
-`gradle.properties` holds the compose/AGP/Kotlin versions and
+`gradle.properties` holds the Compose/AGP/Kotlin versions and
 `aether.version`; they are kept in step with `aether-infer/android`
 (AGP 9.3.1, Gradle 9.6.1, Kotlin 2.4.10, compile SDK 36).

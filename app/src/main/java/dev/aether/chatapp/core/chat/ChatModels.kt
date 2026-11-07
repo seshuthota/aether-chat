@@ -1,0 +1,44 @@
+package dev.aether.chatapp.core.chat
+
+/** Who wrote a message; the same three roles the engine's chat template takes. */
+enum class ChatRole { SYSTEM, USER, ASSISTANT }
+
+/** One message as the engine sees it. */
+data class ChatMessage(val role: ChatRole, val content: String)
+
+/** What kind of reply a stored message is. */
+enum class MessageState { COMPLETE, STREAMING, STOPPED, ERROR }
+
+/** Why a reply ended, independent of the engine's own enum. */
+enum class FinishReason { LENGTH, END_OF_TURN, STOP, CANCELLED }
+
+/** What one reply did, copied out of the engine's Stats. */
+data class ChatStats(
+    val prefillTokens: Int,
+    val prefillMs: Double,
+    val decodeTokens: Int,
+    val decodeMs: Double,
+    val reusedTokens: Int,
+    val replyTokens: Int,
+    val finish: FinishReason,
+)
+
+/** A message as the UI shows it. [modelName] is the model that wrote a reply. */
+data class UiMessage(
+    val id: Long,
+    val role: ChatRole,
+    val content: String,
+    val state: MessageState = MessageState.COMPLETE,
+    val stats: ChatStats? = null,
+    val modelName: String? = null,
+)
+
+/**
+ * The turns to send to the engine: everything with text, in order, except a
+ * failed reply. Stopped replies count — the engine's cache holds their text
+ * and the next turn reuses it (PLAN.md 9.2).
+ */
+fun conversationForEngine(messages: List<UiMessage>): List<ChatMessage> =
+    messages
+        .filter { it.state != MessageState.ERROR && it.content.isNotBlank() }
+        .map { ChatMessage(it.role, it.content) }
