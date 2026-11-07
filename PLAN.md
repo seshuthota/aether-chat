@@ -1,0 +1,681 @@
+# Aether Chat: build plan
+
+An Android app for chatting with language models on the phone. People pick
+a model from Hugging Face, the app downloads the GGUF file, and the chat
+runs on the device through the Aether engine (`../aether-infer`) on the
+CPU, the Adreno GPU (Vulkan) or the Hexagon DSP. Nothing leaves the phone
+except the model download.
+
+This file is the plan. seshu builds the app; each milestone ends at a
+review checkpoint (section 12) where the work is sent back for review.
+
+Written 2026-11-07 against `aether-infer` at `a309a74` (LFM3 on the GPU and
+the DSP merged). Engine facts below are quoted from that tree; re-check
+them when the engine moves.
+
+---
+
+## 1. Scope
+
+**In:**
+
+- A chat screen: conversations with streaming replies, Stop, regenerate,
+  copy, prefill / decode speeds per reply.
+- Several saved conversations, kept across app restarts.
+- A model library: a short catalog of models known to work, a Hugging Face
+  search for others, download with progress / pause / resume / checksum,
+  import of a local `.gguf`, delete, disk usage.
+- Backend choice per model (CPU / GPU / DSP), with an automatic default
+  and a fallback when a backend cannot load the model.
+- Per-model settings: system prompt, temperature, top-p, reply length,
+  context length, thinking on / off (LFM3, Gemma 4), CPU cores.
+- A developer setting that shows what the engine did: reused tokens,
+  load time, which backend ran the prompt.
+
+**Out (for now):**
+
+- Images, audio, tool calls, RAG / documents. The engine is text only.
+- Running models the engine does not support (section 7.4 filters them).
+- A server mode or an API for other apps.
+- Play Store publishing. The app is sideloaded (`adb install`) until
+  seshu decides otherwise.
+- Any change to the engine from this repo. Engine work happens in
+  `../aether-infer` in its own small commits (section 5 lists what the app
+  needs from it).
+
+## 2. Ground rules
+
+1. **The app is an outside consumer.** It uses `aether-infer` only through
+   its AAR (`dev.aether.Aether`), exactly as a stranger's app would. No
+   source of the engine, the JNI shim or `libaether.so` is copied into this
+   repo. If the app needs something the AAR does not offer, it goes on the
+   engine's list (section 5), is built and tested there, and the app picks
+   up a new AAR.
+2. **The engine's sample app stays where it is.** `aether-infer/android/app`
+   remains the engine's test bench. This repo starts from a copy of it
+   (milestone M0) and then goes its own way.
+3. **Two ways to get the AAR** (section 4): a local `aether-infer` checkout
+   for development, a pinned AAR version otherwise. Switching is one
+   Gradle property.
+4. **One engine thread.** Every call into `Aether` runs on one dedicated
+   thread (section 6.2). This is the engine's contract, not a style choice.
+5. **Correctness of the engine is the engine's job.** The app's tests check
+   the app: that it calls the engine the right way, stores and restores
+   conversations, downloads files intact. For the few things the app parses
+   itself (GGUF headers, Hugging Face JSON) the reference is external:
+   `gguf-py`'s `gguf_dump` output and recorded Hugging Face responses
+   (section 11).
+
+## 3. What the engine offers today
+
+From `aether-infer/android/README.md`, `android/aether/.../Aether.kt`,
+`crates/aether-capi/include/aether.h`, `crates/aether/src/api.rs` and
+`docs/backends.md`.
+
+### 3.1 The AAR's Kotlin surface (`dev.aether.Aether`)
+
+| Call | What it does |
+| --- | --- |
+| `Aether.open(path, cores, maxSeq)` | Load on the CPU; `cores` like `"2-7"`, one thread per core |
+| `Aether.openGpu(path, cores, maxSeq)` | Decode on the GPU (Vulkan). With `cores`, a CPU copy of the model runs the prompt (twice the memory); with `""` the GPU runs the prompt too |
+| `Aether.openDsp(path, dir, maxSeq)` | Everything on the Hexagon DSP; `dir` is a writable folder its code is written to (the app's `filesDir`) |
+| `generate(prompt, chat, temperature, topP, maxTokens, seed, onText)` | One reply. `chat = true` wraps `prompt` as **one user turn** in the family's template. `onText` receives raw UTF-8 bytes; return `false` to stop. Returns `Stats(prefillTokens, prefillMs, decodeTokens, decodeMs)` |
+| `setLookup(k, ngram)` | Prompt lookup decoding (faster when the reply repeats the prompt) |
+| `setHideThink(hide)` | Keeps a reasoning span out of `onText` |
+| `setThinking(Boolean?)` | The template's reasoning switch (LFM3, Gemma 4) |
+| `promptOnCpu` | Whether this session's prompts run on the CPU |
+| `close()` | Frees the session |
+| `Utf8Stream.feed(bytes)` | Turns byte pieces into text, holding back a character split across tokens |
+
+Errors arrive as `java.io.IOException` carrying the engine's message.
+
+Packaging: `minSdk 31` (the engine is built for `android31`),
+`arm64-v8a` only, `libaether.so` + `libaether_jni.so` inside the AAR, a
+`<uses-native-library android:name="libcdsprpc.so" required="false"/>`
+manifest entry for the DSP, and consumer ProGuard rules that keep the
+native methods. The AAR is about 800 KB.
+
+### 3.2 Backends and the models they take
+
+| Backend | Models | Notes |
+| --- | --- | --- |
+| CPU | every supported family and format (f32, f16, bf16, Q8_0, Q4_0, Q5_0, Q4_K, Q6_K) | Any number of sessions; the GGUF is memory-mapped |
+| GPU | quantized GGUF whose matrices are Q4_0, Q5_0, Q8_0, Q4_K or Q6_K, including LFM3 and Gemma 4 | One session at a time. "Prompt on the CPU" is not available for Gemma 4 or LFM3 |
+| DSP | `--pure` Q4_0 or Q4_K_M (matrices in Q4_0, Q5_0, Q8_0, Q4_K, Q6_K), including LFM3 | One session at a time; needs an AAR built with the `hexagon` feature |
+
+A backend that cannot take a model fails at load with an error, which the
+app turns into a fallback (section 8).
+
+Families: SmolLM2 (`llama` architecture), Qwen2.5 (`qwen2`), LFM3
+(`lfm3`), Gemma 4 E2B (`gemma4`), llama2.c (`.bin`, not offered in this
+app). Chat templates exist for ChatML (Qwen2.5, SmolLM2), LFM3 and Gemma 4,
+hard-coded per family and checked against HF `apply_chat_template`.
+
+**Builds.** The release AAR is built with `vulkan` only: CPU and GPU work,
+the DSP fails with "needs a build with the `hexagon` feature". A build with
+`vulkan hexagon` needs the Hexagon SDK, which is on seshu's PC.
+
+### 3.3 Gaps that matter for a chat app
+
+| Gap | Why it matters | Where it gets fixed |
+| --- | --- | --- |
+| The AAR has no multi-turn chat: `generate` takes one prompt as one user turn | A conversation must be sent as messages and rendered by the engine's checked templates | E1 (section 5) |
+| No count of prompt tokens before generating | The engine refuses a prompt + `maxTokens` that exceeds `maxSeq`; the app must know when to drop old turns | E2 |
+| `Stats` lacks reused tokens and the finish reason | The app should show "reused 412 of 430" and know if the reply was cut by length | E3 |
+| No way to ask what a model file is without loading it | The library screen should show family, quantization and which backends can run it | E4 (or the app's own header reader, section 7.4) |
+| No version on the Kotlin side | The app's About screen and bug reports should name the engine version | E5 |
+| The AAR is not published anywhere | Pinned builds need a stable place to fetch it from | E6 |
+
+The Rust API already has the pieces for E1 to E3 (`Session::chat`,
+`Message` / `Role`, `Session::prompt_len`, `Stats::reused_tokens`,
+`Stats::finish`) and keeps the KV cache between calls, so the next turn of
+a conversation runs only its new tokens. What is missing is the C ABI and
+JNI layer above them. `plans/release-and-llamacpp-compat.md` in the engine
+calls this "C API v2" (P6).
+
+## 4. Consuming the AAR
+
+The Gradle module depends on one coordinate, `dev.aether:aether:<version>`,
+and a property chooses where it comes from:
+
+```properties
+# gradle.properties (committed): the pinned engine
+aether.version=0.1.0
+# local.properties (not committed): build against a local checkout
+aether.local=../aether-infer
+```
+
+### 4.1 Local engine (development)
+
+`settings.gradle.kts` includes the engine's Android build and substitutes
+the coordinate with its `:aether` project when `aether.local` is set:
+
+```kotlin
+val props = java.util.Properties().apply {
+    file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
+props.getProperty("aether.local")?.let { dir ->
+    includeBuild("$dir/android") {
+        dependencySubstitution {
+            substitute(module("dev.aether:aether")).using(project(":aether"))
+        }
+    }
+}
+```
+
+- Kotlin edits in `aether-infer/android/aether` show up on the next app
+  build. Native changes still need `scripts/android-native.sh` in the
+  engine repo first (it writes the `.so` files into the module's
+  `jniLibs/`); `FEATURES=vulkan` skips the DSP.
+- The composite build pulls in the engine's sample app too (`:app`). That
+  is harmless; it is only built if asked for.
+- Check at M0: both builds must agree on the AGP version (the engine uses
+  AGP 9.3.1, Gradle 9.6.1, Kotlin 2.4.10, compile SDK 36). Use the same in
+  this repo and move them together.
+- A script `scripts/engine-local.sh` runs `android-native.sh` in the
+  engine and then `./gradlew installDebug` here, so one command takes a
+  native change to the phone.
+
+### 4.2 Pinned engine (everything else)
+
+Until the engine publishes the AAR (E6), the pinned AAR lives in a small
+file-based Maven repository inside this repo:
+
+```
+engine/
+  maven/dev/aether/aether/0.1.0/aether-0.1.0.aar
+  maven/dev/aether/aether/0.1.0/aether-0.1.0.pom
+  ENGINE.md        # engine commit, features (vulkan / vulkan hexagon), sha256, date, who built it
+```
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google(); mavenCentral()
+        maven { url = uri("engine/maven") }
+    }
+}
+// app/build.gradle.kts
+implementation("dev.aether:aether:${providers.gradleProperty("aether.version").get()}")
+```
+
+- `scripts/pin-engine.sh <engine-commit> [features]` checks out that
+  commit of `../aether-infer` in a temporary worktree, runs
+  `android-native.sh` and `:aether:assembleRelease`, writes the AAR, a
+  minimal POM and `ENGINE.md` (with the AAR's sha256), and bumps
+  `aether.version`. The version string is the engine's crate version plus
+  the short commit while the engine has no tags (`0.1.0-a309a74`).
+- The AAR is binary and about 800 KB; committing it is fine at this size
+  and keeps a build reproducible without access to the private engine
+  repo. Track it with Git LFS only if it grows past a few MB.
+- **Pin the full build** (`vulkan hexagon`), built on seshu's PC, so the
+  DSP works in pinned builds. `ENGINE.md` records which features it has;
+  the app reads the engine's error at DSP load and greys DSP out if the
+  AAR lacks it.
+- When E6 lands (the engine attaches the AAR to a GitHub release, or
+  publishes to Maven Central), `engine/maven` goes away and the repository
+  line points at that instead. The `implementation(...)` line does not
+  change.
+
+## 5. What the app asks of the engine (engine work, in `aether-infer`)
+
+Each item is a small change in the engine repo, with its own tests there,
+then a new AAR here. They are listed in the order the milestones need them.
+Until one lands the app uses the fallback given.
+
+| # | Change | Shape | Needed by | Fallback until then |
+| --- | --- | --- | --- | --- |
+| E1 | Multi-turn chat in the C ABI and the AAR | `aether_chat(session, const AetherMessage *msgs, size_t n, temperature, top_p, max_tokens, seed, cb, user, stats)` with `AetherMessage { int role; const char *content; }`, wrapping `Session::chat`. Kotlin: `Aether.chat(messages: List<Message>, …)`, `Message(role, content)` | M3 | M1–M2 chat is single-turn (each message a fresh prompt), labelled so in the UI |
+| E2 | Prompt length of a conversation | `aether_chat_prompt_len(session, msgs, n, &len)` (the rendered conversation's token count, as `Session::prompt_len`); Kotlin `promptLength(messages)` | M3 | Estimate 3.5 characters per token and keep a 25% margin |
+| E3 | Richer stats | `AetherStats` gains `reused_tokens` and `finish` (length / eog / stop / cancelled); the struct gets a leading `size` field as the P6 ABI rules ask | M3 | Show prefill tokens only; treat "decode tokens == maxTokens" as cut off |
+| E4 | Inspect a model file without loading it | `aether_inspect(path, buf, cap)` writing JSON: architecture, family, file type, context length, the set of tensor types, and which backends can load it | M2 (nice to have) | The app's own GGUF header reader (section 7.4), which it needs anyway to check files before download |
+| E5 | Version on the Kotlin side | `Aether.version` (calls `aether_version`) | M1 | `ENGINE.md` / the dependency version string |
+| E6 | A published AAR | The engine's release job attaches `aether-<v>-android-arm64.aar` to a GitHub release (already planned in its release plan) | M5 | `engine/maven` (section 4.2) |
+
+E1 to E3 are the "C API v2" slice of the engine's P6 that a chat app
+needs; they can land as one engine PR. The existing `aether_generate`
+stays, so the engine's sample app keeps working.
+
+## 6. Architecture
+
+### 6.1 Stack
+
+- **Kotlin, Jetpack Compose (Material 3)**, single activity. AndroidX
+  (the engine's sample app turns AndroidX off; this app turns it on).
+- **Room** for conversations and messages; **DataStore** for settings.
+- **OkHttp** for Hugging Face; **kotlinx.serialization** for its JSON.
+- **WorkManager** with a foreground worker for downloads.
+- **Coroutines / Flow** everywhere; no RxJava, no DI framework at first
+  (a small manual `AppContainer` is enough; add Hilt only if it hurts).
+- `minSdk 31`, `targetSdk 36`, `arm64-v8a` only (what the AAR supports).
+- `applicationId "dev.aether.chatapp"`: different from the sample app's
+  `dev.aether.chat`, so both can be installed side by side.
+
+### 6.2 Modules and layers
+
+```
+app/                      UI (Compose screens, ViewModels), navigation, AppContainer
+core/engine/              EngineHost: the one engine thread, load / unload, chat streaming
+core/models/              model library: catalog, Hugging Face client, downloads, GGUF header reader
+core/data/                Room database (conversations, messages, models), DataStore settings
+```
+
+One Gradle module (`app`) with these as packages is fine for M0–M2; split
+into modules when the build gets slow or the tests want it.
+
+**EngineHost** (the only class that touches `dev.aether.Aether`):
+
+```kotlin
+class EngineHost(private val filesDir: File) {
+    // Every engine call runs here: the engine pins the thread that opens a
+    // session and must be called from that thread afterwards.
+    private val thread = Executors.newSingleThreadExecutor { Thread(it, "aether-engine") }
+    private val dispatcher = thread.asCoroutineDispatcher()
+
+    val state: StateFlow<EngineState>          // Idle, Loading(model, backend), Ready(model, backend, info), Generating, Failed(error)
+
+    suspend fun load(model: LocalModel, backend: BackendChoice, opts: LoadOpts): LoadResult
+    fun chat(messages: List<ChatMessage>, sampling: Sampling): Flow<ChatEvent>   // Text(piece), Done(stats), Error(e)
+    fun stop()                                  // sets a flag the callback returns
+    suspend fun unload()
+}
+```
+
+- `chat` is a `callbackFlow` run on `dispatcher`. The engine callback
+  feeds `Utf8Stream`, sends the text with `trySend`, and returns
+  `!stopFlag.get() && !channel.isClosedForSend`. Collecting on the UI side
+  is conflated or buffered so a slow frame never blocks the engine.
+- At most one session is open: the GPU and the DSP hold one model state
+  on the device, and phones do not have RAM for two models anyway. Loading
+  another model or backend closes the current one first.
+- The session belongs to the app process, not to a screen: EngineHost
+  lives in `AppContainer`. Rotating the phone or leaving the chat screen
+  does not reload the model.
+- `onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL / BACKGROUND)` and a "free
+  memory" button unload the model. An idle timeout (default 10 minutes in
+  the background) does the same.
+- A reply that is generating when the app goes to the background keeps
+  going for a short while; whether to hold a foreground service for long
+  replies is decided at M4 after seeing how often Android kills it.
+
+### 6.3 Data model (Room)
+
+```
+Model(id, name, family, arch, fileType, path, sizeBytes, sha256, source(hf repo, revision, file) | imported,
+      contextLength, backends(bitset: cpu,gpu,dsp), addedAt, lastUsedAt)
+ModelSettings(modelId, backend, cores, contextLength, systemPrompt, temperature, topP, maxTokens, thinking, lookup)
+Conversation(id, title, modelId, createdAt, updatedAt, systemPrompt?)   // system prompt copied at creation, editable
+Message(id, conversationId, index, role(system|user|assistant), content, state(complete|stopped|error),
+        prefillTokens?, reusedTokens?, prefillMs?, decodeTokens?, decodeMs?, backend?, createdAt)
+Download(id, repo, revision, file, url, sizeBytes, sha256, bytesDone, state, error?)
+```
+
+A conversation remembers its model, but can switch: the next reply then
+loads the other model and the whole conversation is prefilled once.
+
+## 7. Models: catalog, Hugging Face, downloads, files
+
+### 7.1 Where files live
+
+- `filesDir/models/<id>.gguf` (internal storage). The engine's README
+  notes that shared storage goes through Android's FUSE layer, and the
+  model is memory-mapped, so internal storage is the default.
+- A developer option also lists `.gguf` files in
+  `getExternalFilesDir(null)`, so `adb push` keeps working for quick tests
+  (the same trick the sample app uses).
+- Before a download starts, check free space with `StatFs` (file size plus
+  10%); refuse with a clear message otherwise.
+
+### 7.2 The catalog
+
+A small `catalog.json` bundled in the app (and later refreshable from a
+URL seshu controls): models known to load and chat on this engine, with
+the backends each one was checked on.
+
+```json
+{ "id": "qwen2.5-0.5b-instruct-q4_k_m",
+  "name": "Qwen2.5 0.5B Instruct",
+  "family": "qwen2", "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "revision": "<commit sha>", "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "size": 0, "sha256": "<from the HF tree API>",
+  "backends": ["cpu", "gpu", "dsp"], "context": 4096,
+  "notes": "Smallest; good first download" }
+```
+
+First entries: Qwen2.5 0.5B Instruct (Q4_0 and Q4_K_M), SmolLM2 360M
+Instruct and 1.7B Instruct (Q4_K_M), LFM3 1.7B (Q4_K_M), Gemma 4 E2B it
+(Q4_K_M), taken from the GGUF files the engine's results were measured on
+(`../Aether/results/release/`). Every entry is verified in M2 by
+downloading it in the app and replying on each listed backend. Pin each
+entry to a commit (`revision`), so a repo update cannot change the file
+under it.
+
+### 7.3 Hugging Face client
+
+Public endpoints, no SDK:
+
+| Need | Request |
+| --- | --- |
+| Search | `GET https://huggingface.co/api/models?search=<q>&filter=gguf&sort=downloads&direction=-1&limit=30` |
+| A repo's files, sizes and sha256 | `GET https://huggingface.co/api/models/<repo>/tree/<revision>?recursive=true` (each GGUF file has `size` and `lfs.oid`, its sha256) |
+| The current commit | `GET https://huggingface.co/api/models/<repo>` (`sha`) |
+| Download | `GET https://huggingface.co/<repo>/resolve/<sha>/<path>`, following the redirect to the CDN; `Range: bytes=<n>-` to resume |
+| GGUF header only | The same URL with `Range: bytes=0-<k>` (section 7.4) |
+
+- Resolve the repo's commit once and download by commit, not `main`.
+- Gated models (Gemma's repos usually are) need a token: an optional
+  Hugging Face token field in settings, stored encrypted with an Android
+  Keystore key, sent only to `huggingface.co`, never logged. A 401 / 403
+  shows "this model needs you to accept its license on huggingface.co and
+  add a token".
+- Multi-part GGUFs (`-00001-of-00003.gguf`): not offered at first (the
+  engine loads one file). Filter them out of the file list.
+- Record the JSON of a few real responses as test fixtures (section 11).
+
+### 7.4 Will this file run? (the GGUF header reader)
+
+Before offering a download, the app reads the file's header over a range
+request and decides what it is:
+
+- Fetch the first 1 MB; GGUF metadata (which includes the tokenizer's
+  vocabulary) can be larger, so on running out fetch the next range and
+  continue, up to a cap (32 MB) after which the file is "unknown".
+- Read the key-values the app needs: `general.architecture`,
+  `general.name`, `general.file_type`, `<arch>.context_length`,
+  `tokenizer.ggml.model`, and the tensor infos (name and type of every
+  tensor).
+- Decide:
+  - **Supported family?** `qwen2`, `lfm3`, `gemma4`, and `llama` with a
+    tokenizer the engine reads (SmolLM2). Another `llama`-architecture
+    model may load but get no chat template; mark it "experimental" and
+    let the user try (the load error is shown if the engine refuses).
+    Anything else is "not supported by this engine" and cannot be
+    downloaded from the app.
+  - **Backends:** CPU if every tensor type is one the CPU reads; GPU and
+    DSP if every matrix is Q4_0, Q5_0, Q8_0, Q4_K or Q6_K (section 3.2).
+    A load can still refuse; the library records what actually loaded
+    (section 8).
+- Show it: family, quantization, size, context length, backend chips.
+
+This is a metadata reader, not inference: it reads the header the way the
+GGUF spec describes it. It is tested against `gguf-py`'s `gguf_dump
+--json` output for the catalog files (section 11). If the engine gains E4,
+the app uses it for files already on the phone and keeps this reader only
+for remote files.
+
+### 7.5 Downloads
+
+- A WorkManager `CoroutineWorker` running as a foreground service (a
+  `dataSync` notification with progress and Pause / Cancel), one download
+  at a time, on unmetered networks unless the user allows mobile data for
+  this one.
+- Write to `models/<id>.gguf.part`, resuming with `Range` from its length
+  (check that the server answered `206` with the expected `Content-Range`;
+  a `200` means start over).
+- Hash with SHA-256 while writing (persist the digest state at pause, or
+  re-hash the part on resume; re-hashing 1 GB takes a few seconds and is
+  simpler). Compare with `lfs.oid` at the end; on mismatch delete the
+  file and report it.
+- Rename `.part` to `.gguf` only after the hash matches, then read the
+  header from the local file and insert the `Model` row.
+- Downloads survive the app being killed (WorkManager re-runs the worker,
+  which resumes from the `.part`).
+
+### 7.6 Import and delete
+
+- Import: the system file picker (`ACTION_OPEN_DOCUMENT`, `*/*` filtered to
+  `.gguf` by name), copy into `models/` with progress, hash, read the
+  header. No hash to compare with, so the row has no `source`.
+- Delete: unload if loaded, delete the file, keep conversations (they show
+  "model removed; pick another to continue").
+
+## 8. Backends
+
+- **Default per model:** the first backend that loads, in this order:
+  GPU (decode was 88 tok/s against the CPU's 122 for Qwen Q4_K_M in the
+  engine's app check, so the CPU may be the better default; measure in M4
+  and pick per family from numbers), then CPU. DSP is opt-in until it has
+  been run in this app on every catalog model.
+- **Cores:** default `"2-7"` (the engine's measured best for decode on the
+  Snapdragon 8 Elite). Expose as an advanced setting; validate the format.
+  On another SoC the default should come from the core count
+  (`Runtime.availableProcessors()`); flagged as an open question, since
+  the engine is tuned for one phone.
+- **GPU with the prompt on the CPU:** an advanced toggle ("faster first
+  token, twice the memory"); off for LFM3 and Gemma 4, which the engine
+  refuses.
+- **DSP:** `openDsp(path, filesDir.path, maxSeq)`. On a pinned AAR without
+  `hexagon`, the first attempt's error marks DSP unavailable for the app.
+- **Fallback:** a load that fails on GPU or DSP shows the engine's message
+  and offers "Run on CPU instead"; the result is stored per model
+  (`backends` bitset updated from what actually loaded).
+- **Context length** (`maxSeq`): default 4096, capped at the model's
+  `context_length` and lowered for big models by available RAM
+  (`ActivityManager.MemoryInfo`). The KV cache costs memory per position;
+  show the estimate next to the setting.
+- **Switching** model or backend closes the session (one at a time), shows
+  "Loading…" with the elapsed time, and records the load time.
+
+## 9. Chat
+
+### 9.1 A turn
+
+1. The user sends text; the app stores the user `Message`, then an empty
+   assistant `Message` in state `generating`.
+2. It builds the message list: the conversation's system prompt (if any;
+   otherwise none, so the family's default applies), then every complete
+   or stopped message in order.
+3. Before generating it checks the length (E2): if the rendered
+   conversation plus `maxTokens` exceeds `maxSeq`, drop the oldest
+   user / assistant pairs (never the system message, never the last user
+   message) until it fits, and show a small "older messages are out of the
+   model's memory" marker in the conversation. If the last user message
+   alone does not fit, say so and do not send.
+4. `EngineHost.chat(messages, sampling)` streams pieces; the UI appends
+   them to the assistant bubble; the database is updated every ~500 ms
+   and at the end (not per token).
+5. At the end store the stats (prefill, reused, decode, backend) and the
+   state (`complete`, or `stopped` after Stop / cut off by length).
+
+### 9.2 Reusing the session between turns
+
+The engine keeps the tokens its KV cache holds; a prompt that starts like
+the last prompt plus reply runs only from where it differs
+(`Stats::reused_tokens`). The app gets this for free when it sends the
+whole conversation each turn, as long as the rendering of earlier turns
+matches what the cache holds. Things that break the match, and what to do:
+
+- **Switching conversations**: the shared prefix is short (often only the
+  system message), so most of the new conversation is prefilled. Fine;
+  nothing to do. Do not call any "clear".
+- **Stop in the middle of a reply**: the cache holds the partial reply;
+  the stored partial text renders to the same tokens plus the end-of-turn
+  marker, so the next turn reuses it. Check this in M3 with the reused
+  count.
+- **Editing or deleting an earlier message, regenerate**: the prefix
+  differs from that message on; models whose state is all KV cache (Qwen,
+  SmolLM2) re-run from there, LFM3 (conv layers) and Gemma 4 (sliding
+  window) restart at position 0. Expected; show the prefill time.
+- **Thinking (LFM3, Gemma 4)**: with thinking on and hidden, the cache
+  holds the reasoning tokens but the stored reply does not, and the
+  template may drop earlier reasoning anyway; the next turn then differs
+  and, for these two families, restarts at 0. Measure in M3: if every turn
+  re-prefills the whole conversation, default thinking to off for chat and
+  raise it with the engine (keeping the reasoning text in the stored
+  message, or a template mode that matches the cache).
+- **Dropping old turns for length** (9.1 step 3): changes the start of the
+  prompt, so the whole conversation is prefilled again. Drop several pairs
+  at once (down to ~60% of the context) so this happens rarely.
+
+Show the reused count in the developer overlay; it is the number that says
+whether reuse is working.
+
+### 9.3 Sampling and the rest
+
+- Defaults: temperature 0.7, top-p 0.9 (the sample app's), except LFM3,
+  whose family default is temperature 0.1, top-p 1.0, top-k 50. The AAR's
+  `generate` always passes a temperature and top-p (and top-k 0), so the
+  app keeps its own per-family defaults table until the AAR can pass
+  "family default" (add to E1: negative values mean "the family's").
+- Seed: random per reply; a developer option fixes it and sets
+  temperature 0 for reproducible replies.
+- Prompt lookup: off by default; a per-model toggle ("faster when quoting
+  or editing text").
+- Title: the first user message, cut at 40 characters. Asking the model to
+  title the conversation is a later idea (it costs a generation).
+- Markdown: render bold, italics, lists and code blocks in replies (a
+  small Compose Markdown renderer); code blocks get a copy button.
+  Streaming text is re-parsed per update, throttled to ~10 per second.
+
+## 10. Screens
+
+1. **Chats** (start screen): list of conversations (title, model, last
+   message, time); New chat button; empty state pointing to the library
+   when no model is downloaded.
+2. **Chat**: top bar with the model and backend (tap: model / backend
+   picker, settings for this chat); messages; input with Send / Stop;
+   per reply a small line "prefill 430 tok in 0.4 s · 34 tok/s · reused
+   412" (hidden behind the developer setting except the tok/s);
+   long-press a message: copy, edit (user), regenerate (assistant),
+   delete.
+3. **Library**: downloaded models (size, family, quant, backend chips,
+   last used, delete); downloads in progress; Add model: catalog, search
+   Hugging Face, import a file.
+4. **Model detail / download**: for a Hugging Face repo, its GGUF files
+   with size, quant and the result of the header check, Download button.
+5. **Model settings**: backend, cores, context length, system prompt,
+   sampling, thinking, lookup.
+6. **Settings**: Hugging Face token, mobile data for downloads, developer
+   options (stats overlay, show external-storage models, fixed seed),
+   About (app version, engine version and commit from `ENGINE.md` / E5).
+
+Loading and errors: a load shows progress in the chat's top bar, not a
+blocking dialog; the user can still read and scroll. Engine errors are
+shown as the engine's message (it is written to be read) plus a suggested
+action (other backend, smaller context, re-download).
+
+## 11. Testing
+
+### 11.1 On the PC (JVM unit tests, `./gradlew test`)
+
+- **GGUF header reader**: header-only fixtures cut from the catalog files
+  (the first few MB, committed if small, otherwise regenerated by a
+  script); the reference is `gguf_dump --json` from `gguf-py` (pip
+  `gguf`), whose output for each fixture is committed. Compare
+  architecture, file type, context length, every tensor's name and type.
+  Also a truncated header (needs another range) and a non-GGUF file.
+- **Hugging Face client**: OkHttp `MockWebServer` serving recorded real
+  responses (search, tree, model info, a 302 to the CDN, 401 for a gated
+  repo, 206 / 200 / 416 for ranges).
+- **Downloader**: resume from a `.part` after a simulated kill; a server
+  that ignores `Range` (200); a hash mismatch; a full disk.
+- **Conversation to messages**: system prompt handling, stopped messages
+  included, dropping old pairs to fit (with a fake token counter).
+- **Room**: migrations tested from M3 on (`MigrationTestHelper`), so a
+  stored conversation survives app updates.
+
+### 11.2 On the phone (instrumented tests, `./gradlew connectedAndroidTest`)
+
+- A tiny model pushed once (SmolLM2 135M Q4_0 is enough) to the test
+  app's files directory by `scripts/phone-test.sh`.
+- EngineHost: open on CPU, GPU and (with a `hexagon` AAR) DSP; a greedy
+  reply (temperature 0, fixed seed) equals the text `aether run` prints
+  for the same prompt and settings on the phone. That checks the app's
+  wiring (template flag, sampling arguments, UTF-8 assembly), not the
+  engine. Stop after N pieces returns promptly and the next generate
+  works. Load model A, then B, then A on GPU (one session at a time is
+  respected).
+- Multi-turn (after E1–E3): turn 2's `reused_tokens` is at least turn 1's
+  prompt plus reply for Qwen; a stopped turn followed by another turn
+  reuses the partial reply.
+- `scripts/phone-test.sh` takes the shared phone lock
+  (`flock /tmp/aether-phone.lock`, the one `aether-infer`'s runner uses)
+  so app tests never run beside an engine benchmark, and prints the SoC
+  temperature before starting.
+
+### 11.3 By hand, per milestone
+
+A checklist in `docs/manual-checks.md`, run on the iQOO 13: first launch
+with no models; catalog download over Wi-Fi with a pause and an airplane
+mode in the middle; a gated model without and with a token; chat on each
+backend; Stop; rotate during a reply; background the app for 15 minutes
+and come back; delete the loaded model; low storage. Record the speeds
+seen in the app next to the engine's own numbers for the same model
+(`../Aether/results/release/`): a large gap means the app adds overhead
+(UI thread, too many database writes) or the phone was hot.
+
+## 12. Milestones
+
+Each step has a check. A milestone ends at a review checkpoint: push
+nothing; send the branch / commits for review.
+
+### M0: the project builds on the engine (from a copy of the sample app)
+
+- [ ] Copy `aether-infer/android/{app,build.gradle.kts,settings.gradle.kts,gradle.properties,gradle/,gradlew*}` here; drop the `:aether` include; `applicationId` / namespace `dev.aether.chatapp`; app name "Aether Chat". Check: the sample app's screen builds and runs, now as a separate app next to the engine's.
+- [ ] Section 4.1 (local engine via `includeBuild`) and 4.2 (`engine/maven`, `scripts/pin-engine.sh`, `ENGINE.md`); both selected by `aether.local`. Check: `./gradlew assembleDebug` works with and without `aether.local`; `ENGINE.md` names the engine commit and features.
+- [ ] `.gitignore` (`local.properties`, `build/`, `.gradle/`, `.kotlin/`, `*.part`), `README.md` with the two build modes.
+- [ ] Turn on AndroidX, add Compose and Material 3; the copied screen still works. Check: a release build with R8 (`isMinifyEnabled = true`) still finds the native methods (the AAR's consumer rules).
+- **REVIEW 0.**
+
+### M1: one model, one chat screen
+
+- [ ] `EngineHost` (section 6.2) with its own thread, `StateFlow` of state, `chat` as a `Flow`, `stop`, `unload`. Check: the instrumented test of 11.2 (greedy text equals `aether run`'s).
+- [ ] Compose chat screen with streaming, Stop, copy, per-reply stats; still single-turn (each message a fresh prompt, "single-turn" label until M3). Check: a reply on CPU and GPU from a model pushed by adb.
+- [ ] Model and backend picker over the `.gguf` files found in `filesDir/models` and external files; fallback to CPU on a failed GPU / DSP load.
+- [ ] E5 in the engine (or the version from `ENGINE.md`) on an About screen.
+- **REVIEW 1.**
+
+### M2: the model library
+
+- [ ] GGUF header reader + `gguf_dump` fixtures (11.1). Check: equal to `gguf_dump` on every catalog file.
+- [ ] Hugging Face client + recorded fixtures; search and repo screens.
+- [ ] Downloader (7.5): foreground worker, resume, sha256, free-space check. Check: the 11.1 tests; by hand, a 1 GB download with a pause, a kill (`adb shell am kill`) and airplane mode in the middle completes with the right hash.
+- [ ] Catalog with verified entries (7.2): each downloaded in the app and replying on its listed backends; record the speeds.
+- [ ] Import, delete, disk usage; the Room tables for models and downloads.
+- [ ] Hugging Face token (encrypted), gated-model message.
+- **REVIEW 2.**
+
+### M3: conversations
+
+- [ ] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests), then pin or point at the new AAR.
+- [ ] Room tables for conversations and messages; Chats screen; New chat; rename; delete.
+- [ ] Multi-turn through `Aether.chat`; length check and old-turn dropping (9.1); state of stopped / errored replies. Check: 11.2 multi-turn tests; the reused count in the overlay grows turn by turn on Qwen and SmolLM2.
+- [ ] The 9.2 cases measured on each family (stop mid-reply, edit, regenerate, thinking on / off for LFM3 and Gemma 4); write the results and the chosen defaults into `docs/reuse.md`.
+- [ ] Edit, regenerate, delete messages.
+- **REVIEW 3.**
+
+### M4: settings, backends, life on a phone
+
+- [ ] Per-model settings screen; per-family sampling defaults.
+- [ ] Measure CPU vs GPU vs DSP decode and time to first reply in the app for each catalog model (cool phone, recorded temperature), pick the default backend per family from the numbers, record them in `docs/backends.md` here (and the raw runs in `../Aether/results/` if seshu wants them with the engine's).
+- [ ] Memory: unload on `onTrimMemory` and after the idle timeout; context-length limit from available RAM.
+- [ ] Background behaviour during a long reply (6.2): decide whether a foreground service is needed.
+- [ ] Markdown rendering in replies; message long-press actions; empty and error states.
+- **REVIEW 4.**
+
+### M5: a build to keep
+
+- [ ] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR.
+- [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name.
+- [ ] Run `docs/manual-checks.md` in full on the release build.
+- [ ] `README.md`: what the app is, how to build both ways, where models come from, the engine version it ships.
+- **REVIEW 5.** Then seshu decides on a GitHub remote, its visibility, and distribution.
+
+## 13. Decisions for seshu (defaults in bold, used until decided)
+
+1. **App name "Aether Chat", repo `aether-chat`, `applicationId dev.aether.chatapp`.**
+2. Pinned AAR in **`engine/maven` committed to this repo** until the engine
+   publishes one, or fetched from a private GitHub release with `gh`
+   (then the build needs access to the engine repo).
+3. **Compose + Material 3, Room, WorkManager, OkHttp**, against the sample
+   app's no-AndroidX style. A chat app with history and downloads is where
+   these pay for themselves.
+4. Default backend: **decided from measurements in M4**; until then the
+   CPU for everything (it loads every model).
+5. Models outside the catalog: **allowed, with the header check**, and
+   `llama`-architecture models other than SmolLM2 marked experimental.
+6. Whether app speed runs are recorded in `../Aether/results/` with the
+   engine's numbers, or only here.
+7. Engine asks E1–E3: **one engine PR before M3**; seshu or an engine
+   session builds it, and it is reviewed with the engine's usual checks.
