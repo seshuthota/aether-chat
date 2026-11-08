@@ -199,8 +199,10 @@ class EngineHost(private val filesDir: File) {
             }
         }
         awaitClose {
+            // `open` alone ends a generation whose collector went away; the
+            // shared stop flag stays for stop(), so a finished turn does not
+            // leave it set and cancel the next one.
             open.set(false)
-            stopFlag.set(true)
             job.cancel()
         }
     }.buffer(Channel.UNLIMITED)

@@ -70,6 +70,47 @@ class EngineHostTest {
         }
     }
 
+    /**
+     * The app's default cores (2-7) from the instrumented process, which runs
+     * in the background cpuset where that pinning is refused: the engine
+     * runs unpinned instead of failing the load ("Invalid argument").
+     */
+    @Test
+    fun aRefusedCorePinStillLoads() = runBlocking {
+        val host = EngineHost(context.filesDir)
+        try {
+            host.load(model(), Backend.CPU, LoadOpts()).getOrThrow()
+            val events = withTimeout(120_000) {
+                host.chat(listOf(ChatMessage(ChatRole.USER, "Hello")), Sampling(maxTokens = 4, seed = 1)).toList()
+            }
+            assertTrue(events.filterIsInstance<ChatEvent.Done>().single().stats.replyTokens > 0)
+        } finally {
+            host.shutdown()
+        }
+    }
+
+    /** A turn that ends on its own leaves nothing set that would cancel the next one. */
+    @Test
+    fun aFinishedTurnDoesNotCancelTheNext() = runBlocking {
+        val host = EngineHost(context.filesDir)
+        try {
+            host.load(model(), Backend.CPU, LoadOpts(cores = "0")).getOrThrow()
+            repeat(2) { turn ->
+                val events = withTimeout(120_000) {
+                    host.chat(
+                        listOf(ChatMessage(ChatRole.USER, "Hello")),
+                        Sampling(temperature = 0f, topP = 0f, maxTokens = 8, seed = 1),
+                    ).toList()
+                }
+                val done = events.filterIsInstance<ChatEvent.Done>().single()
+                assertTrue("turn ${turn + 1} was cancelled", done.stats.finish != FinishReason.CANCELLED)
+                assertTrue("turn ${turn + 1} replied ${done.stats.replyTokens} tokens", done.stats.replyTokens > 1)
+            }
+        } finally {
+            host.shutdown()
+        }
+    }
+
     @Test
     fun stopReturnsPromptlyAndTheNextTurnWorks() = runBlocking {
         val host = EngineHost(context.filesDir)
