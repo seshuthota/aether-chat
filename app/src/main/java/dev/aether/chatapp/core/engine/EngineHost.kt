@@ -57,6 +57,11 @@ data class Sampling(
     val lookup: Int = 0,
     val hideThink: Boolean = true,
     val thinking: Boolean? = null,
+    /** -1: as top-p says (the engine's family default with a negative top-p, else off). */
+    val topK: Int = -1,
+    val minP: Float = 0f,
+    val repeatPenalty: Float = 1f,
+    val repeatLastN: Int = 64,
 )
 
 sealed interface ChatEvent {
@@ -164,6 +169,14 @@ class EngineHost(private val filesDir: File) {
                 s.setLookup(sampling.lookup)
                 s.setHideThink(sampling.hideThink)
                 s.setThinking(sampling.thinking)
+                // Min-p and the penalty cannot run with prompt lookup.
+                val shaping = sampling.lookup == 0
+                s.setSampling(
+                    topK = sampling.topK,
+                    minP = if (shaping) sampling.minP else 0f,
+                    repeatPenalty = if (shaping) sampling.repeatPenalty else 1f,
+                    repeatLastN = sampling.repeatLastN,
+                )
                 val engineMessages = messages.map { Aether.Message(it.role.toAether(), it.content) }
                 val stats = s.chat(
                     engineMessages,

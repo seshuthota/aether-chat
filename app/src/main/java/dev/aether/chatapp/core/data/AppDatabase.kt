@@ -294,7 +294,7 @@ interface ModelSettingsDao {
 
 @Database(
     entities = [ModelEntity::class, DownloadEntity::class, ConversationEntity::class, MessageEntity::class, ModelSettingsEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -327,6 +327,20 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
                 "`systemPrompt` TEXT, `temperature` REAL NOT NULL, `topP` REAL NOT NULL, " +
                 "`maxTokens` INTEGER NOT NULL, `thinking` INTEGER NOT NULL, `lookup` INTEGER NOT NULL, " +
                 "`useFamilyDefaults` INTEGER NOT NULL, `fixedSeed` INTEGER)",
+        )
+    }
+}
+
+/**
+ * No schema change: settings still on the app's old untouched defaults
+ * (temperature 0.7, top-p 0.9, which every family but LFM3 got) follow the
+ * family's recommended sampling from now on (FamilySampling.kt).
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE model_settings SET useFamilyDefaults = 1 " +
+                "WHERE useFamilyDefaults = 0 AND ABS(temperature - 0.7) < 0.0001 AND ABS(topP - 0.9) < 0.0001",
         )
     }
 }

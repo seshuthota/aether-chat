@@ -2,6 +2,7 @@ package dev.aether.chatapp.core.data
 
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.FamilySamplings
 import dev.aether.chatapp.core.chat.FinishReason
 import dev.aether.chatapp.core.chat.MessageState
 import dev.aether.chatapp.core.chat.UiMessage
@@ -128,10 +129,13 @@ class ConversationRepository(
     }
 }
 
-/** The first settings for a model: CPU, LFM3's family sampling, a safe context. */
+/**
+ * The first settings for a model: CPU, a safe context, and the family's
+ * recommended sampling (FamilySampling.kt), which [ModelSettingsEntity.useFamilyDefaults]
+ * keeps following until the user sets temperature and top-p themselves.
+ */
 fun defaultModelSettings(model: ModelEntity): ModelSettingsEntity {
-    val lfm3 = model.architecture.equals("lfm3", ignoreCase = true) ||
-        model.family.contains("LFM3", ignoreCase = true)
+    val family = FamilySamplings.of(model.architecture, model.family)
     val context = model.contextLength.takeIf { it in 1..ConversationRepository.MAX_CONTEXT }
         ?: ConversationRepository.MAX_CONTEXT
     return ModelSettingsEntity(
@@ -140,12 +144,12 @@ fun defaultModelSettings(model: ModelEntity): ModelSettingsEntity {
         cores = "2-7",
         contextLength = minOf(ConversationRepository.MAX_CONTEXT, context),
         systemPrompt = null,
-        temperature = if (lfm3) 0.1f else 0.7f,
-        topP = if (lfm3) 1.0f else 0.9f,
+        temperature = family.temperature,
+        topP = family.topP,
         maxTokens = 512,
         thinking = -1,
         lookup = 0,
-        useFamilyDefaults = lfm3,
+        useFamilyDefaults = true,
         fixedSeed = null,
     )
 }

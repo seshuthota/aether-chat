@@ -32,6 +32,8 @@ data class GgufInfo(
     val family: String,
     val backends: Set<Backend>,
     val note: String?,
+    /** Whether the file carries `tokenizer.chat_template`; a base model has none. */
+    val hasChatTemplate: Boolean = true,
 ) {
     val tensorCount: Int get() = tensors.size
     val tensorTypes: Set<GgufTensorType> get() = tensors.mapTo(mutableSetOf()) { it.type }
@@ -117,6 +119,7 @@ class GgufReader(private val source: GgufSource) {
                 key == "general.file_type" -> numbers[key] = readUnsigned(type)
                 key == "split.count" -> numbers[key] = readUnsigned(type)
                 key == "tokenizer.ggml.model" && type == TYPE_STRING -> strings[key] = readString()
+                key == "tokenizer.chat_template" && type == TYPE_STRING -> strings[key] = readString()
                 key.endsWith(".context_length") -> numbers[key] = readUnsigned(type)
                 else -> skipValue(type, 0)
             }
@@ -146,7 +149,8 @@ class GgufReader(private val source: GgufSource) {
                 ?: 0L
             ).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
         val splitCount = (numbers["split.count"] ?: 1L).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
-        val support = supportFor(architecture, displayName)
+        val template = strings["tokenizer.chat_template"]
+        val support = supportFor(architecture, displayName, template)
         val family = if (architecture == "llama" && displayName.contains("smollm", ignoreCase = true)) {
             "SmolLM2"
         } else {
@@ -155,8 +159,13 @@ class GgufReader(private val source: GgufSource) {
         val backends = computeBackends(architecture, tensors)
 
         val notes = buildList {
-            if (support == ModelSupport.EXPERIMENTAL) {
-                add("Experimental: llama architecture with no checked chat template.")
+            if (architecture in CHATML_ARCHITECTURES && template == null) {
+                add(BASE_MODEL_NOTE)
+            } else if (support == ModelSupport.EXPERIMENTAL) {
+                add("Experimental: the engine renders this model's chat as plain ChatML, unchecked for this model.")
+            }
+            if (support == ModelSupport.UNSUPPORTED && architecture in CHATML_ARCHITECTURES) {
+                add("The engine does not render this model's chat template.")
             }
             if (architecture == "gemma4" && Backend.DSP !in backends) {
                 add("DSP is not available for Gemma 4.")
@@ -180,6 +189,7 @@ class GgufReader(private val source: GgufSource) {
             family = family,
             backends = backends,
             note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "),
+            hasChatTemplate = template != null,
         )
     }
 
@@ -309,6 +319,19 @@ class GgufReader(private val source: GgufSource) {
         private const val MAX_DIMS = 8L
         private const val MAX_DEPTH = 4
 
+        /**
+         * A ChatML-family file without a chat template is almost always a base
+         * (pretrained) model: it continues text and does not answer, so its
+         * replies look like rambling or loops whatever the sampling.
+         */
+        const val BASE_MODEL_NOTE = "No chat template: this looks like a base model, which continues text " +
+            "instead of answering, so replies will ramble or loop. Use its Instruct version to chat."
+
+        /** The [BASE_MODEL_NOTE] for [file], or null when it has a chat template or cannot be read. */
+        fun baseModelNote(file: File): String? = runCatching { parse(file) }.getOrNull()
+            ?.takeIf { it.architecture in CHATML_ARCHITECTURES && !it.hasChatTemplate }
+            ?.let { BASE_MODEL_NOTE }
+
         fun parse(file: File): GgufInfo = FileSource(file).use { GgufReader(it).read() }
 
         fun parse(bytes: ByteArray): GgufInfo = GgufReader(ByteArraySource(bytes)).read()
@@ -321,12 +344,26 @@ class GgufReader(private val source: GgufSource) {
             else -> architecture.ifBlank { "Unknown" }
         }
 
-        fun supportFor(architecture: String, name: String): ModelSupport = when (architecture) {
-            "qwen2", "lfm3", "gemma4" -> ModelSupport.SUPPORTED
-            "llama" -> if (name.contains("smollm", ignoreCase = true)) {
-                ModelSupport.SUPPORTED
-            } else {
-                ModelSupport.EXPERIMENTAL
+        /** Architectures the engine chats with in ChatML. */
+        val CHATML_ARCHITECTURES = setOf("qwen2", "llama")
+
+        /**
+         * How well the engine's chat templates cover a model. LFM3 and Gemma 4
+         * have their own. qwen2 and llama models get ChatML with the default
+         * system message their [template] names (the engine reads it from the
+         * GGUF): checked against Hugging Face for Qwen2.5 and SmolLM2, unchecked
+         * for other ChatML fine-tunes, and refused for any other template
+         * (Llama 3's, DeepSeek's), which the engine does not render.
+         */
+        fun supportFor(architecture: String, name: String, template: String?): ModelSupport = when (architecture) {
+            "lfm3", "gemma4" -> ModelSupport.SUPPORTED
+            in CHATML_ARCHITECTURES -> when {
+                template != null && !template.contains("<|im_start|>") -> ModelSupport.UNSUPPORTED
+                architecture == "qwen2" && template?.contains("You are Qwen, created by Alibaba Cloud") == true ->
+                    ModelSupport.SUPPORTED
+                architecture == "llama" && name.contains("smollm", ignoreCase = true) && template != null ->
+                    ModelSupport.SUPPORTED
+                else -> ModelSupport.EXPERIMENTAL
             }
             else -> ModelSupport.UNSUPPORTED
         }

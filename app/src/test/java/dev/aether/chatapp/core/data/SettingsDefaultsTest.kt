@@ -2,7 +2,6 @@ package dev.aether.chatapp.core.data
 
 import dev.aether.chatapp.core.engine.Backend
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,13 +31,18 @@ class SettingsDefaultsTest {
     }
 
     @Test
-    fun otherFamiliesUseTheAppDefaultsAndCapTheContext() {
-        val settings = defaultModelSettings(model("qwen2", "Qwen2", 32768))
-        assertFalse(settings.useFamilyDefaults)
-        assertEquals(0.7f, settings.temperature)
-        assertEquals(0.9f, settings.topP)
-        assertEquals(4096, settings.contextLength)
-        assertEquals(Backend.CPU.name, settings.backend)
+    fun otherFamiliesUseTheirOwnRecommendedSamplingAndCapTheContext() {
+        val qwen = defaultModelSettings(model("qwen2", "Qwen2", 32768))
+        assertTrue(qwen.useFamilyDefaults)
+        assertEquals(0.7f, qwen.temperature)
+        assertEquals(0.8f, qwen.topP)
+        assertEquals(4096, qwen.contextLength)
+        assertEquals(Backend.CPU.name, qwen.backend)
+        val smol = defaultModelSettings(model("llama", "SmolLM2", 8192))
+        assertEquals(0.2f, smol.temperature)
+        val gemma = defaultModelSettings(model("gemma4", "Gemma 4", 131072))
+        assertEquals(1.0f, gemma.temperature)
+        assertEquals(0.95f, gemma.topP)
     }
 
     @Test

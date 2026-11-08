@@ -58,6 +58,15 @@ phone_sum=$(adb shell "run-as $pkg md5sum files/test.gguf" | tr -d '\r' | cut -d
     exit 1
 }
 
+# ChatTemplateDeviceTest's SmolLM2-360M-Instruct, kept out of the library.
+instruct=$root/../aether-infer/testdata/gguf/smollm2-360m-instruct-q8_0.gguf
+if [ -f "$instruct" ]; then
+    adb push "$instruct" /data/local/tmp/aether-instruct.gguf >/dev/null
+    adb shell "run-as $pkg mkdir -p files/eval"
+    adb shell "run-as $pkg cp /data/local/tmp/aether-instruct.gguf files/eval/smollm2-360m-instruct-q8_0.gguf"
+    adb shell rm -f /data/local/tmp/aether-instruct.gguf
+fi
+
 out=$(adb shell am instrument -w "$test_pkg/$runner")
 echo "$out"
 if echo "$out" | grep -q "FAILURES!!!"; then

@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.aether.chatapp.core.data.AppDatabase
 import dev.aether.chatapp.core.data.MIGRATION_1_2
+import dev.aether.chatapp.core.data.MIGRATION_2_3
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +43,29 @@ class MigrationTest {
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'model_settings'",
             ).use { cursor ->
                 assertEquals(1, cursor.count)
+            }
+        }
+    }
+
+    /** Untouched old defaults follow the family's sampling; a user's own values stay. */
+    @Test
+    fun migratesFrom2To3() {
+        helper.createDatabase(db, 2).apply {
+            val row = "INSERT INTO model_settings (modelId, backend, cores, contextLength, systemPrompt, " +
+                "temperature, topP, maxTokens, thinking, lookup, useFamilyDefaults, fixedSeed) VALUES "
+            execSQL(row + "('old', 'CPU', '2-7', 4096, NULL, 0.7, 0.9, 512, -1, 0, 0, NULL)")
+            execSQL(row + "('mine', 'CPU', '2-7', 4096, NULL, 0.3, 0.9, 512, -1, 0, 0, NULL)")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(db, 3, true, MIGRATION_2_3).use { database ->
+            database.query("SELECT modelId, useFamilyDefaults FROM model_settings ORDER BY modelId").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("mine", cursor.getString(0))
+                assertEquals(0, cursor.getInt(1))
+                cursor.moveToNext()
+                assertEquals("old", cursor.getString(0))
+                assertEquals(1, cursor.getInt(1))
             }
         }
     }

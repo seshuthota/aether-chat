@@ -33,7 +33,11 @@ class GgufTest {
         assertEquals("SmolLM2", info.family)
         assertEquals("gpt2", info.tokenizerModel)
         assertEquals(272, info.tensorCount)
-        assertEquals(ModelSupport.SUPPORTED, info.support)
+        // The base SmolLM2-135M has no chat template: chat is unchecked, and
+        // the note says it is a base model that will not answer.
+        assertEquals(ModelSupport.EXPERIMENTAL, info.support)
+        assertFalse(info.hasChatTemplate)
+        assertEquals(GgufReader.BASE_MODEL_NOTE, info.note)
         assertEquals(setOf(Backend.CPU, Backend.GPU, Backend.DSP), info.backends)
         assertFalse(info.isMultipart)
         assertTrue(info.metadataBytes > 1_000_000)
@@ -115,10 +119,19 @@ class GgufTest {
 
     @Test
     fun familiesAndQuantizationLabels() {
-        assertEquals(ModelSupport.SUPPORTED, GgufReader.supportFor("qwen2", "Qwen"))
-        assertEquals(ModelSupport.SUPPORTED, GgufReader.supportFor("llama", "SmolLM2 360M"))
-        assertEquals(ModelSupport.EXPERIMENTAL, GgufReader.supportFor("llama", "Llama 3"))
-        assertEquals(ModelSupport.UNSUPPORTED, GgufReader.supportFor("bert", "BERT"))
+        val qwen = "{{- '<|im_start|>system\\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\\n' }}"
+        val smol = "{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}"
+        val chatml = "{{'<|im_start|>' + message['role'] + '\\n' + message['content'] + '<|im_end|>\\n'}}"
+        val llama3 = "{{- '<|start_header_id|>' + message['role'] + '<|end_header_id|>\\n\\n' + message['content'] + '<|eot_id|>' }}"
+        assertEquals(ModelSupport.SUPPORTED, GgufReader.supportFor("qwen2", "Qwen", qwen))
+        assertEquals(ModelSupport.SUPPORTED, GgufReader.supportFor("llama", "SmolLM2 360M", smol))
+        assertEquals(ModelSupport.SUPPORTED, GgufReader.supportFor("gemma4", "Gemma 4", null))
+        // A ChatML fine-tune that is not Qwen2.5: rendered, but unchecked.
+        assertEquals(ModelSupport.EXPERIMENTAL, GgufReader.supportFor("qwen2", "Some fine-tune", chatml))
+        assertEquals(ModelSupport.EXPERIMENTAL, GgufReader.supportFor("llama", "Llama", null))
+        // Llama 3's template is not ChatML: the engine refuses to chat.
+        assertEquals(ModelSupport.UNSUPPORTED, GgufReader.supportFor("llama", "Llama 3", llama3))
+        assertEquals(ModelSupport.UNSUPPORTED, GgufReader.supportFor("bert", "BERT", null))
         assertEquals("Q4_0", GgufReader.fileTypeLabel(2))
         assertEquals("Q4_K_M", GgufReader.fileTypeLabel(15))
         assertEquals("Q8_0", GgufReader.fileTypeLabel(7))
