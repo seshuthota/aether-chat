@@ -14,6 +14,11 @@ SmolLM2 135M Q4_0, chat on, context 4096, temperature 0.7/top-p 0.9:
 | 2 ("Again") | 560 | 527 | 33 | 511, cut at the limit |
 | 3 ("Stop") | 1087 | 527 | 560 | stopped early |
 
+Qwen2.5 0.5B Q4_0 showed the same shape: a turn after a fresh load
+prefilled 150 tokens with `reused 0`; the next turn prefilled 24 and
+`reused 150`; editing the last user and regenerating reused 167. The reply
+generated in the same turn is not reused by the following turn.
+
 The next turn reused the previous **prompt** but not the reply it had just
 generated. A turn later, the whole previous prompt including that reply was
 reused. The likely cause is that the stored reply text re-tokenizes

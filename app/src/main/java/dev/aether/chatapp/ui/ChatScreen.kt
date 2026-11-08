@@ -815,7 +815,8 @@ private fun BenchmarkDialog(results: List<BackendBenchmark>, onDismiss: () -> Un
                         }
                         Text(
                             "${result.backend.label}: load ${result.loadMs} ms · " +
-                                "prefill ${stats.prefillTokens} tok · decode $decode",
+                                "prefill ${stats.prefillTokens} tok · " +
+                                "${stats.decodeTokens} decode tok · $decode",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

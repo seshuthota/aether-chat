@@ -7,12 +7,14 @@ Android library, the AAR).
 
 Nothing leaves the phone except the model download.
 
-**Status: M0–M5 implemented in code.** The model library, conversations,
-per-model settings, Markdown, memory handling, the backend Measure tool
-and the release path are in the tree. M0–M2 were checked on the iQOO 13;
-the M3–M5 phone pass (conversation UI, Room migration, full settings,
-backend measurements, R8 release end-to-end) is pending because the phone
-was disconnected. Remaining work is listed in
+**Status: M0–M5 implemented and checked on the iQOO 13.** The Room 1→2
+migration, Chats/Chat persistence across a process kill, multi-turn reuse
+(Qwen reused 150, edit 167), edit/regenerate/delete, rename/delete,
+per-model settings, the CPU/GPU/DSP Measure tool and the R8 release chat
+were run on the phone. The 3 instrumented tests (EngineHost wiring and the
+migration) pass. Remaining manual checks (1 GB kill/airplane download,
+every catalog model on every backend, rotation/background/low storage, a
+real release key) are listed in
 [`docs/manual-checks.md`](docs/manual-checks.md). The plan is
 [`PLAN.md`](PLAN.md).
 
@@ -120,16 +122,19 @@ Markdown parsing, stats formatting, model scanning and the catalog.
 `./gradlew connectedAndroidTest` (or `scripts/phone-test.sh`) includes the EngineHost wiring tests and a Room 1→2
 migration test. The schema is exported in `app/schemas/`.
 
-Phone runs so far (iQOO 13, Wi-Fi): Qwen2.5 0.5B Q4_0 and SmolLM2 360M
-Q8_0 downloads (409/369 MB), a chat on the downloaded Qwen at 125 tok/s,
-LFM3 pause/resume/cancel (`.part` 312→372 MB), search and a remote header
-check, import, token save/clear, delete, and an R8 release download. See
-[`docs/backends.md`](docs/backends.md) and
-[`docs/reuse.md`](docs/reuse.md); the M1 reuse finding is that the next
-turn reuses the previous prompt but not the just-generated reply.
+Phone runs (iQOO 13, Wi-Fi): Qwen2.5 0.5B Q4_0 and SmolLM2 360M Q8_0
+downloads (409/369 MB), LFM3 pause/resume/cancel (`.part` 312→372 MB),
+search and a remote header check, import, token save/clear, delete.
+M3–M5: the v1→v2 Room migration, Chats/New chat, persistence across a
+process kill, multi-turn reuse, edit/regenerate/delete, rename/delete,
+settings, Measure (Qwen CPU 141/148, GPU 88, DSP 93 tok/s) and the R8
+release chat. The phone's broken IPv6 route to Hugging Face is handled by
+an IPv4-first DNS. See [`docs/backends.md`](docs/backends.md) and
+[`docs/reuse.md`](docs/reuse.md).
 
-Still pending: the full M3–M5 phone pass, every catalog model on every
-listed backend, the 1 GB kill/airplane download, and a real signing key.
+Still pending: the 1 GB kill/airplane download, every catalog model on
+every listed backend, the remaining rotation/background/low-storage manual
+checks in `docs/manual-checks.md`, and a real signing key.
 
 ## Layout
 

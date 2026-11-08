@@ -8,6 +8,7 @@ import dev.aether.chatapp.core.chat.FinishReason
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.ChatEvent
 import dev.aether.chatapp.core.engine.EngineHost
+import dev.aether.chatapp.core.engine.LoadOpts
 import dev.aether.chatapp.core.engine.Sampling
 import dev.aether.chatapp.core.models.LocalModel
 import java.io.File
@@ -32,20 +33,26 @@ class EngineHostTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun model(): LocalModel {
-        // Internal storage is the app's default (PLAN.md 7.1) and avoids the
-        // FUSE layer; scripts/phone-test.sh copies the model there.
-        val internal = File(context.filesDir, "test.gguf")
-        val file = internal.takeIf { it.isFile }
-            ?: File(context.getExternalFilesDir(null), "test.gguf")
+        // Prefer a model already in the app's library (internal storage);
+        // scripts/phone-test.sh's pushed test.gguf is the clean-device
+        // fallback.
+        val library = (File(context.filesDir, "models")
+            .listFiles { f -> f.isFile && f.name.endsWith(".gguf", true) }
+            ?.toList().orEmpty() +
+            context.getExternalFilesDir(null)
+                ?.listFiles { f -> f.isFile && f.name.endsWith(".gguf", true) }
+                ?.toList().orEmpty())
+            .sortedBy { it.length() }
+        val file = library.firstOrNull() ?: File(context.filesDir, "test.gguf")
         assumeTrue("push $file with scripts/phone-test.sh", file.isFile)
-        return LocalModel(file, "test")
+        return LocalModel(file, file.nameWithoutExtension)
     }
 
     @Test
     fun cpuGreedyReplyHasStats() = runBlocking {
         val host = EngineHost(context.filesDir)
         try {
-            val loaded = host.load(model(), Backend.CPU).getOrThrow()
+            val loaded = host.load(model(), Backend.CPU, LoadOpts(cores = "0")).getOrThrow()
             assertEquals(Backend.CPU, loaded.info.backend)
             val events = withTimeout(120_000) {
                 host.chat(
@@ -67,7 +74,7 @@ class EngineHostTest {
     fun stopReturnsPromptlyAndTheNextTurnWorks() = runBlocking {
         val host = EngineHost(context.filesDir)
         try {
-            host.load(model(), Backend.CPU).getOrThrow()
+            host.load(model(), Backend.CPU, LoadOpts(cores = "0")).getOrThrow()
             val first = mutableListOf<ChatEvent>()
             val job = launch {
                 host.chat(

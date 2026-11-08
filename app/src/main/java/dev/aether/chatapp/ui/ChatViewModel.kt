@@ -205,9 +205,10 @@ class ChatViewModel(
                         LoadOpts(cores = settings.cores, maxSeq = settings.contextLength),
                     )
                     if (loaded.isFailure) continue
+                    engine.resetStop()
                     val events = engine.chat(
-                        listOf(ChatMessage(ChatRole.USER, "Reply with one short sentence.")),
-                        Sampling(temperature = 0f, topP = 0f, maxTokens = 32, seed = 1),
+                        listOf(ChatMessage(ChatRole.USER, "Write one short sentence about the sea.")),
+                        Sampling(temperature = 0.7f, topP = 0.9f, maxTokens = 64, seed = 1),
                     ).toList()
                     val stats = events.filterIsInstance<ChatEvent.Done>().lastOrNull()?.stats
                     if (stats != null) {
@@ -245,6 +246,7 @@ class ChatViewModel(
             _state.update { it.copy(notice = "Pick a model first.") }
             return
         }
+        engine.resetStop()
         val myTurn = ++turn
         _state.update { it.copy(streaming = true, notice = null) }
         chatJob = viewModelScope.launch {

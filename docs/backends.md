@@ -11,8 +11,9 @@ file records what the app measured on the iQOO 13, with the app's own
 | SmolLM2 135M Q4_0 | CPU 2-7 | 139–248 ms | 1552 tok/s | 248–375 tok/s | M1/M0 sample screen, ctx 2048–4096 |
 | SmolLM2 135M Q4_0 | GPU | 1149 ms | 1243 tok in 833 ms (1492 tok/s) | 128.4 tok/s | M1, ctx 4096, GPU + CPU prompt |
 | SmolLM2 135M Q8_0 | DSP | 148 ms | 1771 tok in 2087 ms (849 tok/s) | 188.7 tok/s | M1, ctx 4096 |
-| Qwen2.5 0.5B Q4_0 | CPU 2-7 | 424 ms | 30 tok in 41 ms (732 tok/s) | 125.4 tok/s | M2 downloaded model, ctx 4096 |
-| Qwen2.5 0.5B Q4_0 | GPU/DSP | — | — | — | pending, use Measure |
+| Qwen2.5 0.5B Q4_0 | CPU 2-7 | 439–455 ms | 59 decode tok | 141–148 tok/s | Measure, ctx 4096, downloaded |
+| Qwen2.5 0.5B Q4_0 | GPU | 2044 ms | 44 decode tok | 88.3 tok/s | Measure, GPU + CPU prompt |
+| Qwen2.5 0.5B Q4_0 | DSP | 296 ms | 47 decode tok | 93.5 tok/s | Measure |
 | LFM3 1.7B Q4_K_M | — | — | — | — | download/pause/resume only |
 | SmolLM2 360M Q8_0 | — | — | — | — | downloaded; chat pending |
 | Gemma 4 E2B Q4_0 | — | — | — | — | not downloaded |
@@ -25,8 +26,9 @@ tokens and reports load, prefill and decode.
 ## Defaults
 
 - The default backend stays **CPU** (the plan's decision 4): it loads every
-  model and was not slower than the GPU on the small test model. Pick per
-  family from Measure runs once the whole catalog has been measured.
+  model and was the fastest on Qwen2.5 0.5B Q4_0 (141–148 tok/s vs 88 GPU
+  and 93 DSP). Pick per family from Measure runs once the whole catalog
+  has been measured.
 - CPU cores default `2-7` (the engine's tuned set on the Snapdragon 8
   Elite); the setting is per model.
 - GPU with a CPU copy for the prompt (`cores` non-empty) doubles memory;

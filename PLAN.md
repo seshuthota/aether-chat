@@ -663,11 +663,11 @@ model on every listed backend, and the Room migration test.
 
 ### M3: conversations
 
-**Implemented; the phone pass is pending (the device disconnected before
-it).** Room conversations/messages, the Chats screen, multi-turn, the
-length planner, edit/regenerate/delete and `docs/reuse.md` are in the
-tree; the reused-count cases and the Room migration test still need the
-phone.
+**Implemented and checked on the phone.** The Room 1→2 migration, Chats,
+persistence across a process kill, multi-turn reuse (Qwen reused 150; an
+edit reused 167), edit/regenerate/delete and rename/delete were run on the
+iQOO 13. Remaining: the LFM3/Gemma thinking cases and the dropped-turn
+marker in a long conversation.
 
 - [ ] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests). **Done at `3d92d08`**; pin or point at that AAR.
 - [ ] Room tables for conversations and messages; Chats screen; New chat; rename; delete.
@@ -678,12 +678,14 @@ phone.
 
 ### M4: settings, backends, life on a phone
 
-**Implemented; the per-catalog backend measurements and the phone pass are
-pending.** Chat settings, family sampling defaults, the Measure tool,
-Markdown, message actions, the 10-minute background unload and the
-`onTrimMemory` unload are in the tree. No foreground service was added for
-replies: partial replies are saved every 500 ms and marked stopped on the
-next open (see `docs/manual-checks.md`).
+**Implemented; Qwen2.5 0.5B Q4_0 measured on the phone** (CPU 141–148
+tok/s, GPU 88, DSP 93; the default stays CPU for this model). Chat
+settings, family sampling defaults, Markdown, message actions, the
+10-minute background unload and the `onTrimMemory` unload are in the tree.
+No foreground service was added for replies: partial replies are saved
+every 500 ms and marked stopped on the next open. The other catalog
+models and the rotation/background checks are still listed in
+`docs/manual-checks.md`.
 
 - [ ] Per-model settings screen; per-family sampling defaults.
 - [ ] Measure CPU vs GPU vs DSP decode and time to first reply in the app for each catalog model (cool phone, recorded temperature), pick the default backend per family from the numbers, record them in `docs/backends.md` here (and the raw runs in `../Aether/results/` if seshu wants them with the engine's).
@@ -694,10 +696,10 @@ next open (see `docs/manual-checks.md`).
 
 ### M5: a build to keep
 
-**Engine pinned and the release path is in place; the full phone pass and
-a real signing key are pending.** The release reads an optional
-`keystore.properties` (kept out of the repo) and falls back to debug
-signing without it.
+**Engine pinned, the R8 release chat verified, and the signing path is in
+place; a real signing key and the full manual checklist are pending.**
+The release reads an optional `keystore.properties` (kept out of the repo)
+and falls back to debug signing without it.
 
 - [ ] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR.
 - [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name.
