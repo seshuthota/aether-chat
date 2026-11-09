@@ -300,8 +300,12 @@ class EngineHost(private val filesDir: File) {
   memory" button unload the model. An idle timeout (default 10 minutes in
   the background) does the same.
 - A reply that is generating when the app goes to the background keeps
-  going for a short while; whether to hold a foreground service for long
-  replies is decided at M4 after seeing how often Android kills it.
+  going: `ReplyService`, a `specialUse` foreground service with a quiet
+  notification (Stop action) and a partial wake lock, runs while the
+  engine is `Generating` and stops itself when the reply ends. Decided
+  2026-11-09: without it the cached-app freezer stopped the engine thread
+  within seconds of leaving the app or turning the screen off (seen with
+  LFM3 and Gemma 4 reasoning replies).
 
 ### 6.3 Data model (Room)
 
@@ -682,15 +686,16 @@ marker in a long conversation.
 tok/s, GPU 88, DSP 93; the default stays CPU for this model). Chat
 settings, family sampling defaults, Markdown, message actions, the
 10-minute background unload and the `onTrimMemory` unload are in the tree.
-No foreground service was added for replies: partial replies are saved
-every 500 ms and marked stopped on the next open. The other catalog
+Partial replies are saved every 500 ms and marked stopped on the next
+open; since 2026-11-09 `ReplyService` also keeps a reply going in the
+background (6.2). The other catalog
 models and the rotation/background checks are still listed in
 `docs/manual-checks.md`.
 
 - [ ] Per-model settings screen; per-family sampling defaults.
 - [ ] Measure CPU vs GPU vs DSP decode and time to first reply in the app for each catalog model (cool phone, recorded temperature), pick the default backend per family from the numbers, record them in `docs/backends.md` here (and the raw runs in `../Aether/results/` if seshu wants them with the engine's).
 - [ ] Memory: unload on `onTrimMemory` and after the idle timeout; context-length limit from available RAM.
-- [ ] Background behaviour during a long reply (6.2): decide whether a foreground service is needed.
+- [x] Background behaviour during a long reply (6.2): a foreground service (`ReplyService`). Check pending on the phone: `ReplyServiceTest`, and by hand a reasoning reply with the screen off.
 - [ ] Markdown rendering in replies; message long-press actions; empty and error states.
 - **REVIEW 4.**
 

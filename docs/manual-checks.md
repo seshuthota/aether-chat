@@ -53,6 +53,12 @@ with the R8 release. Record the SoC temperature before speed checks.
 - [ ] Rotate during a reply: the stream continues and the messages survive.
 - [ ] Background the app for 15 minutes: the model is unloaded; reopening
       reloads on the next send.
+- [ ] Start a long reasoning reply (LFM3 or Gemma 4 with thinking on), go
+      to the home screen, then turn the screen off: after about 10 s a
+      "Writing a reply…" notification shows; the reply is complete when
+      you come back, and the notification is gone.
+- [ ] The same with the notification's Stop: the reply ends, marked
+      stopped, and the next turn works.
 - [ ] Long conversation: the "older messages are out of the model's
       memory" marker appears; the last user message still fits.
 - [ ] Rename and delete a conversation; the model file stays.

@@ -93,6 +93,13 @@ class AetherChatApp : Application() {
         // Build the container (database, token load, a first model scan) now,
         // not on the first screen's main thread.
         val container = container
+        // A reply keeps going when the user leaves the app (the service
+        // holds the process out of the cached-app freezer).
+        dev.aether.chatapp.core.engine.ReplyService.watch(
+            this,
+            container.engine,
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
+        )
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : androidx.lifecycle.DefaultLifecycleObserver {
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
