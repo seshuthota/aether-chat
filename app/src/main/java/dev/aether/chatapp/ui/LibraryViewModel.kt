@@ -18,6 +18,8 @@ import dev.aether.chatapp.core.models.hf.Checked
 import dev.aether.chatapp.core.models.hf.GgufVariant
 import dev.aether.chatapp.core.models.hf.HfModel
 import dev.aether.chatapp.core.models.hf.HfRepo
+import dev.aether.chatapp.core.models.hf.HfSearchPage
+import dev.aether.chatapp.core.models.hf.HfSort
 import dev.aether.chatapp.core.models.hf.Quant
 import dev.aether.chatapp.core.models.hf.Recommendation
 import dev.aether.chatapp.core.models.hf.engineRuns
@@ -25,12 +27,16 @@ import dev.aether.chatapp.core.models.hf.recommend
 import dev.aether.chatapp.core.models.hf.shownVariants
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 sealed interface LibraryRoute {
     data object Home : LibraryRoute
@@ -62,6 +68,11 @@ data class LibraryUiState(
     /** Results left out because the engine does not run their architecture. */
     val searchHidden: Int = 0,
     val searchDone: Boolean = false,
+    val searchSort: HfSort = HfSort.RELEVANCE,
+    /** The page after the results shown, or null when there are no more. */
+    val searchNext: String? = null,
+    /** A page is on its way; the list stays usable meanwhile. */
+    val searchLoading: Boolean = false,
     /** The open repository (its Hub metadata), or null for a catalog entry. */
     val repoInfo: HfRepo? = null,
     /** Every variant in the repository; the screen shows [shown]. */
@@ -143,30 +154,86 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openSearch() {
-        _state.update { it.copy(route = LibraryRoute.Search, notice = null, searchDone = false) }
+        _state.update { it.copy(route = LibraryRoute.Search, notice = null) }
+        // Opening search shows what is trending before anything is typed.
+        if (!_state.value.searchDone && !_state.value.searchLoading) runSearch(_state.value.searchQuery, debounce = false)
     }
 
     fun home() {
         _state.update { it.copy(route = LibraryRoute.Home, notice = null) }
     }
 
+    private var searchJob: Job? = null
+
+    /** Called as the query is typed: searches once typing pauses. */
     fun search(query: String) {
-        val clean = query.trim()
-        if (clean.isEmpty()) return
-        _state.update { it.copy(searchQuery = clean, busy = "Searching Hugging Face…", searchDone = false) }
-        viewModelScope.launch {
-            // Only models the engine runs are listed; ask for more to make up for those left out.
-            runCatching { container.hf.search(clean, limit = 60) }
-                .onSuccess { results ->
-                    val runs = results.filter { it.engineRuns }
-                    _state.update {
-                        it.copy(searchResults = runs, searchHidden = results.size - runs.size, searchDone = true, busy = null)
-                    }
-                }
-                .onFailure { error ->
-                    _state.update { it.copy(busy = null, searchDone = true, notice = message(error)) }
-                }
+        if (query.trim() == _state.value.searchQuery && _state.value.searchDone) return
+        runSearch(query, debounce = true)
+    }
+
+    /** Called from the keyboard's search key: searches now. */
+    fun submitSearch(query: String) = runSearch(query, debounce = false)
+
+    fun setSearchSort(sort: HfSort) {
+        if (sort == _state.value.searchSort) return
+        _state.update { it.copy(searchSort = sort) }
+        runSearch(_state.value.searchQuery, debounce = false)
+    }
+
+    /** Called when the list nears its end. */
+    fun loadMoreSearch() {
+        val next = _state.value.searchNext?.toHttpUrlOrNull() ?: return
+        if (_state.value.searchLoading || searchJob?.isActive == true) return
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searchLoading = true) }
+            fill(fetch = { container.hf.searchPage(next) }, append = true)
         }
+    }
+
+    private fun runSearch(query: String, debounce: Boolean) {
+        val clean = query.trim()
+        searchJob?.cancel()
+        _state.update { it.copy(searchQuery = clean) }
+        searchJob = viewModelScope.launch {
+            if (debounce) delay(SEARCH_DEBOUNCE_MS)
+            _state.update { it.copy(searchLoading = true, notice = null) }
+            val sort = _state.value.searchSort
+            fill(fetch = { container.hf.search(clean, sort, limit = SEARCH_PAGE) }, append = false)
+        }
+    }
+
+    /**
+     * Fetches a page and the pages after it until there are enough models the
+     * engine runs to show: whole pages can be ones it does not run yet.
+     */
+    private suspend fun fill(fetch: suspend () -> HfSearchPage, append: Boolean) {
+        var page = runCatching { fetch() }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            _state.update { it.copy(searchLoading = false, searchDone = true, notice = message(error)) }
+            return
+        }
+        var shown = if (append) _state.value.searchResults else emptyList()
+        var hidden = if (append) _state.value.searchHidden else 0
+        val wanted = shown.size + SEARCH_MIN_NEW
+        var pages = 0
+        while (true) {
+            val runs = page.models.filter { it.engineRuns }
+            // Pages can overlap when the ranking shifts between requests.
+            val seen = shown.mapTo(HashSet()) { it.id }
+            shown = shown + runs.filter { it.id !in seen }
+            hidden += page.models.size - runs.size
+            val next = page.next
+            _state.update {
+                it.copy(searchResults = shown, searchHidden = hidden, searchNext = next?.toString(), searchDone = true)
+            }
+            if (next == null || shown.size >= wanted || ++pages >= SEARCH_MAX_PAGES) break
+            page = runCatching { container.hf.searchPage(next) }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                _state.update { it.copy(notice = message(error)) }
+                break
+            }
+        }
+        _state.update { it.copy(searchLoading = false) }
     }
 
     fun openRepo(repo: String, revision: String? = null, title: String = repo, catalog: CatalogModel? = null) {
@@ -377,7 +444,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _state.value.downloads.filter { DownloadState.active(it.state) }
 
     fun clearSearch() {
-        _state.update { it.copy(searchQuery = "", searchResults = emptyList(), searchDone = false) }
+        searchJob?.cancel()
+        _state.update {
+            it.copy(searchQuery = "", searchResults = emptyList(), searchHidden = 0, searchNext = null, searchDone = false, searchLoading = false)
+        }
     }
 
     private fun disk(rows: List<ModelEntity>): DiskInfo {
@@ -387,4 +457,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun message(error: Throwable): String =
         error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+
+    private companion object {
+        const val SEARCH_DEBOUNCE_MS = 400L
+        const val SEARCH_PAGE = 30
+        /** Keep paging until this many more runnable models show up… */
+        const val SEARCH_MIN_NEW = 10
+        /** …or this many pages were read for one request. */
+        const val SEARCH_MAX_PAGES = 5
+    }
 }

@@ -148,7 +148,7 @@ class VariantsTest {
         try {
             val client = HuggingFaceClient(OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build(), server.url("/"), { null })
             server.enqueue(MockResponse().setBody(text("search-expand.json")))
-            val found = client.search("qwen2.5 1.5b")
+            val found = client.search("qwen2.5 1.5b").models
             val first = found.first()
             assertEquals("qwen2", first.gguf?.architecture)
             assertNotNull(first.gguf?.total)

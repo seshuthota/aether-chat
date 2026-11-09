@@ -43,15 +43,51 @@ class HuggingFaceClientTest {
     fun searchParsesTheRealResponse() = runBlocking {
         enqueueFixture("search.json")
 
-        val result = client().search("qwen2.5", limit = 10)
+        val result = client().search("qwen2.5", limit = 10).models
 
         assertTrue(result.size >= 5)
         assertTrue(result.all { it.id.isNotBlank() })
         val request = server.takeRequest()
         assertEquals("/api/models", request.requestUrl!!.encodedPath)
-        assertEquals("gguf", request.requestUrl!!.queryParameter("filter"))
-        assertEquals("downloads", request.requestUrl!!.queryParameter("sort"))
+        assertEquals("gguf,conversational", request.requestUrl!!.queryParameter("filter"))
+        // Relevance leaves the order to the Hub.
+        assertNull(request.requestUrl!!.queryParameter("sort"))
         assertEquals("10", request.requestUrl!!.queryParameter("limit"))
+    }
+
+    @Test
+    fun searchSortsAndSkipsAnEmptyQuery() = runBlocking {
+        server.enqueue(MockResponse().setBody("[]"))
+
+        client().search("  ", HfSort.LIKES)
+
+        val url = server.takeRequest().requestUrl!!
+        assertNull(url.queryParameter("search"))
+        assertEquals("likes", url.queryParameter("sort"))
+        assertEquals("-1", url.queryParameter("direction"))
+    }
+
+    @Test
+    fun searchFollowsTheLinkHeaderOnTheConfiguredHost() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setBody("""[{"id":"a/one"}]""")
+                .setHeader("Link", "<https://huggingface.co/api/models?search=x&cursor=abc>; rel=\"next\""),
+        )
+        server.enqueue(MockResponse().setBody("""[{"id":"b/two","lastModified":"2026-11-01T00:00:00.000Z"}]"""))
+
+        val first = client().search("x")
+        val next = first.next!!
+        assertEquals(server.hostName, next.host)
+        assertEquals("abc", next.queryParameter("cursor"))
+
+        val second = client().searchPage(next)
+        assertEquals(listOf("b/two"), second.models.map { it.id })
+        assertEquals("b", second.models.single().author)
+        assertEquals("two", second.models.single().name)
+        assertNull(second.next)
+        server.takeRequest()
+        assertEquals("abc", server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
 
     @Test

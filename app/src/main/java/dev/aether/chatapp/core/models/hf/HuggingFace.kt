@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -51,10 +52,29 @@ data class HfModel(
     val gated: JsonElement = JsonNull,
     val sha: String? = null,
     val gguf: HfGguf? = null,
+    /** ISO-8601, as the Hub sends it. */
+    val lastModified: String? = null,
 ) {
     val isGated: Boolean
         get() = gated !is JsonNull && (gated !is JsonPrimitive || gated.content != "false")
+
+    /** "unsloth" of "unsloth/gemma-4-E4B-it-GGUF". */
+    val author: String get() = id.substringBefore('/', "")
+
+    /** "gemma-4-E4B-it-GGUF" of "unsloth/gemma-4-E4B-it-GGUF". */
+    val name: String get() = id.substringAfter('/')
 }
+
+/** How search results are ordered. [RELEVANCE] leaves it to the Hub (trending first). */
+enum class HfSort(val label: String, internal val param: String?) {
+    RELEVANCE("Relevant", null),
+    DOWNLOADS("Downloads", "downloads"),
+    LIKES("Likes", "likes"),
+    UPDATED("Recent", "lastModified"),
+}
+
+/** One page of search results; [next] fetches the page after it, null at the end. */
+data class HfSearchPage(val models: List<HfModel>, val next: HttpUrl?)
 
 @Serializable
 data class HfRepo(
@@ -119,7 +139,7 @@ data class HfFile(
 }
 
 /**
- * The public Hugging Face API. No SDK: three GETs and a resolve URL (PLAN.md
+ * The public Hugging Face API. No SDK: a few GETs and a resolve URL (PLAN.md
  * 7.3). [token] is called for every request and only sent to [baseUrl]'s
  * host; OkHttp drops it when the resolve URL redirects to the CDN.
  */
@@ -130,19 +150,35 @@ class HuggingFaceClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    suspend fun search(query: String, limit: Int = 30): List<HfModel> = withContext(Dispatchers.IO) {
-        val url = baseUrl.newBuilder()
-            .addPathSegment("api")
-            .addPathSegment("models")
-            .addQueryParameter("search", query)
-            .addQueryParameter("filter", "gguf")
-            .addQueryParameter("sort", "downloads")
-            .addQueryParameter("direction", "-1")
-            .addQueryParameter("limit", limit.toString())
-            // With expand the Hub returns only the fields named.
-            .apply { listOf("downloads", "likes", "gated", "gguf").forEach { addQueryParameter("expand[]", it) } }
-            .build()
-        json.decodeFromString(get(url))
+    /**
+     * Searches chat GGUF repositories, a page at a time. An empty [query]
+     * lists them all, which in [HfSort.RELEVANCE] order is what is trending.
+     */
+    suspend fun search(query: String, sort: HfSort = HfSort.RELEVANCE, limit: Int = 30): HfSearchPage =
+        withContext(Dispatchers.IO) {
+            val url = baseUrl.newBuilder()
+                .addPathSegment("api")
+                .addPathSegment("models")
+                .apply { if (query.isNotBlank()) addQueryParameter("search", query.trim()) }
+                .addQueryParameter("filter", "gguf,conversational")
+                .apply {
+                    sort.param?.let {
+                        addQueryParameter("sort", it)
+                        addQueryParameter("direction", "-1")
+                    }
+                }
+                .addQueryParameter("limit", limit.toString())
+                // With expand the Hub returns only the fields named.
+                .apply { SEARCH_FIELDS.forEach { addQueryParameter("expand[]", it) } }
+                .build()
+            searchPage(url)
+        }
+
+    /** The page after one [search] returned: [HfSearchPage.next]. */
+    suspend fun searchPage(url: HttpUrl): HfSearchPage = withContext(Dispatchers.IO) {
+        require(url.host == baseUrl.host) { "Not a Hugging Face URL: $url" }
+        val (body, link) = getWithLink(url)
+        HfSearchPage(json.decodeFromString(body), nextLink(link))
     }
 
     suspend fun repoInfo(repo: String): HfRepo = withContext(Dispatchers.IO) {
@@ -190,7 +226,10 @@ class HuggingFaceClient(
         return builder
     }
 
-    private fun get(url: HttpUrl): String {
+    private fun get(url: HttpUrl): String = getWithLink(url).first
+
+    /** The body and the `Link` header, which carries the next page of a listing. */
+    private fun getWithLink(url: HttpUrl): Pair<String, String?> {
         val request = Request.Builder()
             .url(url)
             .apply {
@@ -210,7 +249,20 @@ class HuggingFaceClient(
             if (!response.isSuccessful) {
                 throw HfException("Hugging Face returned HTTP ${response.code}${body.take(200).let { if (it.isBlank()) "" else ": $it" }}")
             }
-            return body
+            return body to response.header("Link")
         }
+    }
+
+    /** `<https://…&cursor=…>; rel="next"` → that URL, kept on the Hub's host. */
+    private fun nextLink(header: String?): HttpUrl? {
+        val part = header?.split(',')?.firstOrNull { "rel=\"next\"" in it } ?: return null
+        val raw = part.substringAfter('<', "").substringBefore('>', "")
+        val url = raw.toHttpUrlOrNull() ?: return null
+        // The Hub names its public host; keep tests and mirrors on the configured one.
+        return url.newBuilder().scheme(baseUrl.scheme).host(baseUrl.host).port(baseUrl.port).build()
+    }
+
+    private companion object {
+        val SEARCH_FIELDS = listOf("downloads", "likes", "gated", "gguf", "lastModified")
     }
 }

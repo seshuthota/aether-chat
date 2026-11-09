@@ -18,7 +18,15 @@ class AppSettingsStore(context: Context) {
         data.edit { it[ALLOW_MOBILE] = value }
     }
 
+    /** The speed, token, memory and context panel above the composer. */
+    val showStats: Flow<Boolean> = data.data.map { it[SHOW_STATS] ?: true }
+
+    suspend fun setShowStats(value: Boolean) {
+        data.edit { it[SHOW_STATS] = value }
+    }
+
     private companion object {
         val ALLOW_MOBILE = booleanPreferencesKey("allow_mobile_downloads")
+        val SHOW_STATS = booleanPreferencesKey("show_chat_stats")
     }
 }

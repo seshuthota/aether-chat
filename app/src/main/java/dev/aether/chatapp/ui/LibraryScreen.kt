@@ -103,6 +103,17 @@ import dev.aether.chatapp.core.models.hf.speedFor
 import dev.aether.chatapp.core.models.hf.HfModel
 import java.io.File
 import java.util.Locale
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import dev.aether.chatapp.core.models.hf.HfSort
+import java.time.Duration
+import java.time.Instant
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.automirrored.outlined.Chat
 
 /** The model library: the view model wired to [LibraryContent] and its dialogs. */
 @Composable
@@ -159,10 +170,14 @@ fun LibraryScreen(
             onAllowMobileData = vm::setAllowMobileData,
             onOpenCatalogModel = { model -> vm.openRepo(model.repo, model.revision, model.name, model) },
             onSearch = vm::search,
+            onSearchSubmit = vm::submitSearch,
+            onSearchSort = vm::setSearchSort,
+            onSearchMore = vm::loadMoreSearch,
             onOpenSearchResult = { model -> vm.openRepo(model.id) },
             onCheck = vm::checkVariant,
             onDownload = ::startDownload,
             onChatWith = { variant -> vm.modelFor(variant)?.let(onChatWith) },
+            onChatWithModel = onChatWith,
         ),
     )
 
@@ -207,11 +222,17 @@ data class LibraryActions(
     val onDelete: (ModelEntity) -> Unit = {},
     val onAllowMobileData: (Boolean) -> Unit = {},
     val onOpenCatalogModel: (CatalogModel) -> Unit = {},
+    /** The query as typed; the search waits for typing to pause. */
     val onSearch: (String) -> Unit = {},
+    val onSearchSubmit: (String) -> Unit = {},
+    val onSearchSort: (HfSort) -> Unit = {},
+    val onSearchMore: () -> Unit = {},
     val onOpenSearchResult: (HfModel) -> Unit = {},
     val onCheck: (GgufVariant) -> Unit = {},
     val onDownload: (GgufVariant) -> Unit = {},
     val onChatWith: (GgufVariant) -> Unit = {},
+    /** Starts a new chat with a model on the phone. */
+    val onChatWithModel: (ModelEntity) -> Unit = {},
 )
 
 @Composable
@@ -254,7 +275,7 @@ fun LibraryContent(state: LibraryUiState, actions: LibraryActions, fileExists: (
                 when (val route = state.route) {
                     LibraryRoute.Home -> HomeContent(state, actions, fileExists)
                     LibraryRoute.Catalog -> CatalogContent(state, actions.onOpenCatalogModel)
-                    LibraryRoute.Search -> SearchContent(state, actions.onSearch, actions.onOpenSearchResult)
+                    LibraryRoute.Search -> SearchContent(state, actions)
                     is LibraryRoute.Repo -> RepoContent(state, route, actions)
                 }
             }
@@ -361,7 +382,7 @@ private fun HomeContent(state: LibraryUiState, actions: LibraryActions, fileExis
             }
         }
         items(state.models, key = { it.id }) { model ->
-            ModelRow(model, fileExists(model.path)) { actions.onDelete(model) }
+            ModelRow(model, fileExists(model.path), onChat = { actions.onChatWithModel(model) }, onDelete = { actions.onDelete(model) })
         }
         item { StorageSummary(state.disk) }
         item {
@@ -470,8 +491,8 @@ private fun DownloadRow(download: DownloadEntity, onPause: () -> Unit, onResume:
 }
 
 @Composable
-private fun ModelRow(model: ModelEntity, fileExists: Boolean, onDelete: () -> Unit) {
-    Card {
+private fun ModelRow(model: ModelEntity, fileExists: Boolean, onChat: () -> Unit, onDelete: () -> Unit) {
+    Card(onClick = if (fileExists) onChat else null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -487,6 +508,13 @@ private fun ModelRow(model: ModelEntity, fileExists: Boolean, onDelete: () -> Un
                         Spacer(Modifier.width(4.dp))
                         Text("The file is missing", style = MetaText, color = MaterialTheme.colorScheme.error)
                     }
+                }
+            }
+            if (fileExists) {
+                FilledTonalButton(onClick = onChat, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Chat")
                 }
             }
             IconButton(onClick = onDelete) {
@@ -539,8 +567,23 @@ private fun CatalogContent(state: LibraryUiState, onOpen: (CatalogModel) -> Unit
 }
 
 @Composable
-private fun SearchContent(state: LibraryUiState, onSearch: (String) -> Unit, onOpen: (HfModel) -> Unit) {
+private fun SearchContent(state: LibraryUiState, actions: LibraryActions) {
     var query by rememberSaveable { mutableStateOf(state.searchQuery) }
+    val listState = rememberLazyListState()
+    // Ask for the next page when the last few rows come into view.
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+        }
+    }
+    LaunchedEffect(nearEnd, state.searchNext) {
+        if (nearEnd && state.searchNext != null) actions.onSearchMore()
+    }
+    // A new query or order starts at the top.
+    LaunchedEffect(state.searchQuery, state.searchSort) { listState.scrollToItem(0) }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -548,49 +591,82 @@ private fun SearchContent(state: LibraryUiState, onSearch: (String) -> Unit, onO
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                 if (query.isEmpty()) {
                     Text("Search GGUF models", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 BasicTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                        actions.onSearch(it)
+                    },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) onSearch(query) }),
+                    keyboardActions = KeyboardActions(onSearch = { actions.onSearchSubmit(query) }),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = {
+                    query = ""
+                    actions.onSearchSubmit("")
+                }) { Icon(Icons.Rounded.Close, "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
         }
-        if (state.searchDone && state.searchResults.isEmpty() && state.busy == null) {
-            Text(
-                if (state.searchHidden > 0) "No models the app can run yet. $ENGINE_RUNS" else "No GGUF models found.",
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HfSort.entries.forEach { sort ->
+                FilterChip(
+                    selected = state.searchSort == sort,
+                    onClick = { actions.onSearchSort(sort) },
+                    label = { Text(sort.label) },
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(4.dp).padding(horizontal = 16.dp)) {
+            if (state.searchLoading && state.searchResults.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(state.searchResults, key = { it.id }) { model ->
-                SearchRow(model, onClick = { onOpen(model) })
+            item(key = "caption") {
+                val caption = when {
+                    state.searchResults.isEmpty() && state.searchLoading -> "Searching Hugging Face…"
+                    state.searchResults.isEmpty() && state.searchDone ->
+                        if (state.searchHidden > 0) "No models the app can run yet. $ENGINE_RUNS" else "No GGUF chat models found."
+                    state.searchQuery.isEmpty() && state.searchSort == HfSort.RELEVANCE -> "Trending chat models the app can run"
+                    else -> null
+                }
+                caption?.let { Text(it, style = MetaText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) }
             }
-            if (state.searchHidden > 0 && state.searchResults.isNotEmpty()) {
-                item {
-                    Text(
-                        "${state.searchHidden} more ${if (state.searchHidden == 1) "result is" else "results are"} hidden: models the app cannot run yet. $ENGINE_RUNS",
-                        style = MetaText,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                    )
+            items(state.searchResults, key = { it.id }) { model ->
+                SearchRow(model, onClick = { actions.onOpenSearchResult(model) })
+            }
+            if (state.searchResults.isNotEmpty()) {
+                item(key = "footer") {
+                    val footer = when {
+                        state.searchLoading -> "Loading more…"
+                        state.searchNext != null -> null
+                        state.searchHidden > 0 ->
+                            "${state.searchHidden} more ${if (state.searchHidden == 1) "result was" else "results were"} left out: models the app cannot run yet. $ENGINE_RUNS"
+                        else -> "End of results."
+                    }
+                    footer?.let { Text(it, style = MetaText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) }
                 }
             }
         }
@@ -603,11 +679,16 @@ private fun SearchRow(model: HfModel, onClick: () -> Unit) {
     Card(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(model.id, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (model.author.isNotEmpty()) {
+                    Text(model.author, style = MetaText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(model.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val facts = listOfNotNull(
                     model.gguf?.architecture?.let(GgufReader::familyLabel),
                     paramsLabel(model.gguf?.total),
-                    "${compact(model.downloads)} downloads",
+                    "↓ ${compact(model.downloads)}",
+                    "♥ ${compact(model.likes)}",
+                    timeAgo(model.lastModified),
                 )
                 Text(facts.joinToString(" · "), style = MetaText)
                 Spacer(Modifier.height(4.dp))
@@ -621,6 +702,19 @@ private fun SearchRow(model: HfModel, onClick: () -> Unit) {
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** "3d ago" for an ISO-8601 instant; null when it does not parse. */
+internal fun timeAgo(iso: String?, now: Instant = Instant.now()): String? {
+    val then = iso?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
+    val minutes = Duration.between(then, now).toMinutes().coerceAtLeast(0)
+    return when {
+        minutes < 60 -> "${minutes}m ago"
+        minutes < 60 * 24 -> "${minutes / 60}h ago"
+        minutes < 60 * 24 * 30 -> "${minutes / (60 * 24)}d ago"
+        minutes < 60 * 24 * 365 -> "${minutes / (60 * 24 * 30)}mo ago"
+        else -> "${minutes / (60 * 24 * 365)}y ago"
     }
 }
 

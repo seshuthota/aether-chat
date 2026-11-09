@@ -119,9 +119,16 @@ import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.ModelSettingsEntity
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.EngineState
+import dev.aether.chatapp.core.engine.LiveReply
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.material3.rememberModalBottomSheetState
+import java.io.File
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material3.LinearProgressIndicator
+import dev.aether.chatapp.core.chat.ChatStats
+import kotlin.math.roundToLong
 
 /** The chat: the view model wired to [ChatContent] and its sheets and dialogs. */
 @Composable
@@ -142,6 +149,7 @@ fun ChatScreen(
     val vm: ChatViewModel = viewModel(key = "chat-$conversationId", factory = factory)
     val state by vm.state.collectAsStateWithLifecycle()
     val engineState by vm.engineState.collectAsStateWithLifecycle()
+    val live by vm.live.collectAsStateWithLifecycle()
 
     var showModels by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -164,6 +172,7 @@ fun ChatScreen(
     ChatContent(
         state = state,
         engineState = engineState,
+        live = live,
         input = input,
         actions = ChatActions(
             onInput = { input = it },
@@ -183,6 +192,7 @@ fun ChatScreen(
             onSettings = { showSettings = true },
             onMeasure = vm::benchmark,
             onUnload = vm::unloadModel,
+            onShowStats = vm::setShowStats,
             onAbout = { showAbout = true },
             onCopy = ::copy,
             onRegenerate = vm::regenerate,
@@ -277,19 +287,20 @@ data class ChatActions(
     val onMeasure: () -> Unit = {},
     val onUnload: () -> Unit = {},
     val onAbout: () -> Unit = {},
+    val onShowStats: (Boolean) -> Unit = {},
     val onCopy: (UiMessage) -> Unit = {},
     val onRegenerate: (Long) -> Unit = {},
     val onMessageMenu: (UiMessage) -> Unit = {},
 )
 
 @Composable
-fun ChatContent(state: ChatUiState, engineState: EngineState, input: String, actions: ChatActions) {
+fun ChatContent(state: ChatUiState, engineState: EngineState, input: String, actions: ChatActions, live: LiveReply? = null) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { ChatTopBar(state, engineState, actions) },
-        bottomBar = { Composer(state, input, actions) },
+        bottomBar = { Composer(state, engineState, live, input, actions) },
     ) { padding ->
         if (state.messages.isEmpty()) {
             EmptyChat(
@@ -340,6 +351,10 @@ private fun ChatTopBar(state: ChatUiState, engineState: EngineState, actions: Ch
                     MenuItem("Unload model", Icons.Outlined.Eject, idle && engineState !is EngineState.Idle) {
                         menu = false
                         actions.onUnload()
+                    }
+                    MenuItem(if (state.showStats) "Hide stats" else "Show stats", Icons.Outlined.Insights, true) {
+                        menu = false
+                        actions.onShowStats(!state.showStats)
                     }
                     HorizontalDivider()
                     MenuItem("About", Icons.Outlined.Info, true) {
@@ -473,6 +488,10 @@ private fun AssistantMessage(message: UiMessage, isLast: Boolean, streaming: Boo
     ) {
         if (message.content.isBlank() && writing) {
             ThinkingIndicator()
+        } else if (message.state == MessageState.ERROR) {
+            // Usually the error itself: paths and tensor names, whose
+            // underscores Markdown would read as emphasis.
+            Text(message.content, style = MaterialTheme.typography.bodyLarge)
         } else {
             MarkdownText(message.content)
         }
@@ -652,7 +671,7 @@ fun AetherMark(size: Dp, modifier: Modifier = Modifier) {
 // --- Composer -----------------------------------------------------------------
 
 @Composable
-private fun Composer(state: ChatUiState, input: String, actions: ChatActions) {
+private fun Composer(state: ChatUiState, engineState: EngineState, live: LiveReply?, input: String, actions: ChatActions) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -676,6 +695,7 @@ private fun Composer(state: ChatUiState, input: String, actions: ChatActions) {
                 }
             }
         }
+        if (state.showStats && state.model != null) StatsPanel(state, engineState, live)
         val canSend = input.isNotBlank() && state.model != null
         Row(
             Modifier
@@ -738,7 +758,139 @@ private fun Composer(state: ChatUiState, input: String, actions: ChatActions) {
     }
 }
 
+
+// --- Stats panel --------------------------------------------------------------
+
+/**
+ * The last reply's speed and size, the app's memory and how full the
+ * context is: what a phone user tunes context length and backends by.
+ */
+@Composable
+private fun StatsPanel(state: ChatUiState, engineState: EngineState, live: LiveReply?) {
+    val last = state.messages.lastOrNull { it.role == ChatRole.ASSISTANT && it.stats != null }?.stats
+    val info = when (engineState) {
+        is EngineState.Ready -> engineState.info
+        is EngineState.Generating -> engineState.info
+        else -> null
+    }
+    val capacity = info?.contextLength ?: state.settings?.contextLength ?: 0
+    val numbers = if (live != null) liveNumbers(live, state.livePromptTokens ?: 0) else last?.let(::finalNumbers)
+    val used = numbers?.let { it.promptTokens + it.outTokens } ?: 0
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            StatColumn(
+                if (live != null) "Speed · live" else "Speed",
+                numbers?.decodeTokPerS?.let { "${oneDecimal(it)} tok/s" } ?: "–",
+                listOfNotNull(
+                    numbers?.ttftMs?.let { "TTFT $it ms" },
+                    numbers?.prefillTokPerS?.let { "Prefill ${oneDecimal(it)} tok/s" },
+                ),
+                Modifier.weight(1.2f),
+            )
+            StatColumn(
+                "Tokens",
+                if (numbers != null) "${numbers.promptTokens} in / ${numbers.outTokens} out" else "–",
+                listOfNotNull(
+                    numbers?.let { "$used total" },
+                    numbers?.reusedTokens?.takeIf { it > 0 }?.let { "$it reused" },
+                ),
+                Modifier.weight(1.2f),
+            )
+            StatColumn(
+                "RAM",
+                state.ramBytes?.let(::bytesLabel) ?: "–",
+                listOfNotNull(
+                    state.ramBytes?.takeIf { state.totalRamBytes > 0 }?.let { "${(it * 100 / state.totalRamBytes)}% of ${bytesLabel(state.totalRamBytes)}" },
+                ),
+                Modifier.weight(1f),
+            )
+        }
+        if (capacity > 0) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Context", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                Text("$used / $capacity (${used * 100 / capacity}%)", style = MetaText)
+            }
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { (used.toFloat() / capacity).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+/** What the panel shows, from a finished reply or one being written. */
+internal data class PanelNumbers(
+    val promptTokens: Int,
+    val outTokens: Int,
+    val reusedTokens: Int?,
+    val decodeTokPerS: Double?,
+    val ttftMs: Long?,
+    val prefillTokPerS: Double?,
+)
+
+internal fun finalNumbers(stats: ChatStats) = PanelNumbers(
+    promptTokens = stats.reusedTokens + stats.prefillTokens,
+    outTokens = stats.decodeTokens,
+    reusedTokens = stats.reusedTokens,
+    decodeTokPerS = stats.takeIf { it.decodeTokens > 0 && it.decodeMs > 0 }?.let { it.decodeTokens * 1000.0 / it.decodeMs },
+    ttftMs = ttftMs(stats),
+    prefillTokPerS = stats.takeIf { it.prefillTokens > 0 && it.prefillMs > 0 }?.let { it.prefillTokens * 1000.0 / it.prefillMs },
+)
+
+/**
+ * While writing: speed over the tokens after the first (the first waits
+ * on the prompt), TTFT once it came. Prefill speed needs the engine's
+ * split of reused and new prompt tokens, so it waits for the end.
+ */
+internal fun liveNumbers(live: LiveReply, promptTokens: Int): PanelNumbers {
+    val first = live.firstTokenNs
+    val lastNs = live.lastTokenNs
+    val speed = if (first != null && lastNs != null && live.tokens > 1 && lastNs > first) {
+        (live.tokens - 1) * 1e9 / (lastNs - first)
+    } else {
+        null
+    }
+    return PanelNumbers(
+        promptTokens = promptTokens,
+        outTokens = live.tokens,
+        reusedTokens = null,
+        decodeTokPerS = speed,
+        ttftMs = first?.let { (it - live.startedNs) / 1_000_000 },
+        prefillTokPerS = null,
+    )
+}
+
+@Composable
+private fun StatColumn(label: String, value: String, details: List<String>, modifier: Modifier) {
+    Column(modifier.padding(end = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        details.forEach { Text(it, style = MetaText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** Time to the first token: the prompt, then one decode step. */
+private fun ttftMs(stats: ChatStats): Long {
+    val step = if (stats.decodeTokens > 0) stats.decodeMs / stats.decodeTokens else 0.0
+    return (stats.prefillMs + step).roundToLong()
+}
+
+private fun oneDecimal(value: Double): String = String.format(Locale.US, "%.1f", value)
+
 // --- Sheets and dialogs -------------------------------------------------------
+
+/** Above this many models the picker offers a filter. */
+private const val MODEL_FILTER_FROM = 6
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -752,7 +904,11 @@ fun ModelSheet(
     onManage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         ModelSheetContent(models, selected, backend, enabled, onPick, onBackend, onManage)
     }
 }
@@ -767,28 +923,74 @@ fun ModelSheetContent(
     onBackend: (Backend) -> Unit,
     onManage: () -> Unit,
 ) {
+    var filter by rememberSaveable { mutableStateOf("") }
+    val shown = remember(models, filter) {
+        val words = filter.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        models.filter { model ->
+            val haystack = "${model.name} ${model.family} ${model.fileType} ${File(model.path).name}".lowercase()
+            words.all { it in haystack }
+        }
+    }
     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-        Text("Model", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Model", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (models.isNotEmpty()) Text("${models.size} on this phone", style = MetaText)
+        }
         Spacer(Modifier.height(8.dp))
         if (models.isEmpty()) {
             Text("No models yet.", style = MaterialTheme.typography.bodyMedium)
         }
-        models.forEach { model ->
-            val isSelected = model.id == selected?.id
+        if (models.size > MODEL_FILTER_FROM) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.small)
-                    .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow)
-                    .clickable(enabled = enabled) { onPick(model.id) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    Text("${model.family} · ${model.fileType} · ${bytesLabel(model.sizeBytes)}", style = MetaText)
+                Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    if (filter.isEmpty()) Text("Filter models", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BasicTextField(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                if (isSelected) Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+                if (filter.isNotEmpty()) {
+                    IconButton(onClick = { filter = "" }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Clear", Modifier.size(18.dp)) }
+                }
+            }
+        }
+        // The list scrolls on its own so the backend choice and the button stay in reach.
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            items(shown, key = { it.id }) { model ->
+                val isSelected = model.id == selected?.id
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clickable(enabled = enabled) { onPick(model.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${model.family} · ${model.fileType} · ${bytesLabel(model.sizeBytes)}", style = MetaText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (isSelected) Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (shown.isEmpty() && models.isNotEmpty()) {
+                item { Text("No model matches \"${filter.trim()}\".", style = MetaText, modifier = Modifier.padding(vertical = 8.dp)) }
             }
         }
         if (selected != null) {

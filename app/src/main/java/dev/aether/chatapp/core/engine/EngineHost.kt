@@ -64,6 +64,12 @@ data class Sampling(
     val repeatLastN: Int = 64,
 )
 
+/**
+ * A reply in progress, for live numbers. [tokens] counts the engine's
+ * per-token callbacks; times are [System.nanoTime].
+ */
+data class LiveReply(val startedNs: Long, val firstTokenNs: Long?, val tokens: Int, val lastTokenNs: Long?)
+
 sealed interface ChatEvent {
     data class Text(val text: String) : ChatEvent
     data class Done(val stats: ChatStats) : ChatEvent
@@ -85,6 +91,11 @@ class EngineHost(private val filesDir: File) {
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Idle)
     val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    private val _live = MutableStateFlow<LiveReply?>(null)
+
+    /** The reply being written, or null between replies. */
+    val live: StateFlow<LiveReply?> = _live.asStateFlow()
 
     private var session: Aether? = null
     private var info: EngineInfo? = null
@@ -164,6 +175,7 @@ class EngineHost(private val filesDir: File) {
                 return@launch
             }
             info?.let { _state.value = EngineState.Generating(it) }
+            _live.value = LiveReply(System.nanoTime(), null, 0, null)
             val utf8 = Utf8Stream()
             try {
                 s.setLookup(sampling.lookup)
@@ -185,6 +197,9 @@ class EngineHost(private val filesDir: File) {
                     sampling.maxTokens,
                     sampling.seed,
                     Aether.OnText { bytes ->
+                        // One call per generated token, empty when the think filter holds it back.
+                        val now = System.nanoTime()
+                        _live.value = _live.value?.let { it.copy(firstTokenNs = it.firstTokenNs ?: now, tokens = it.tokens + 1, lastTokenNs = now) }
                         val text = utf8.feed(bytes)
                         if (text.isNotEmpty()) out.trySend(ChatEvent.Text(text))
                         !stopFlag.get() && open.get()
@@ -194,6 +209,7 @@ class EngineHost(private val filesDir: File) {
             } catch (e: Throwable) {
                 out.trySend(ChatEvent.Failed(e))
             } finally {
+                _live.value = null
                 _state.value = info?.let { EngineState.Ready(it) } ?: EngineState.Idle
                 close()
             }

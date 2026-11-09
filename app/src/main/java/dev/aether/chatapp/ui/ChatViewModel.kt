@@ -1,6 +1,8 @@
 package dev.aether.chatapp.ui
 
+import android.app.ActivityManager
 import android.app.Application
+import android.os.Debug
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.aether.chatapp.AetherChatApp
@@ -21,6 +23,9 @@ import dev.aether.chatapp.core.data.toUi
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.ChatEvent
 import dev.aether.chatapp.core.engine.EngineState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import dev.aether.chatapp.core.engine.LiveReply
 import dev.aether.chatapp.core.engine.LoadOpts
 import dev.aether.chatapp.core.engine.Sampling
 import dev.aether.chatapp.core.models.gguf.GgufReader
@@ -53,6 +58,12 @@ data class ChatUiState(
     val trimmed: Boolean = false,
     val benchmark: List<BackendBenchmark>? = null,
     val benchmarkRunning: Boolean = false,
+    val showStats: Boolean = true,
+    /** The app's memory (PSS, the mapped model's resident pages included), read when the engine settles. */
+    val ramBytes: Long? = null,
+    val totalRamBytes: Long = 0,
+    /** The prompt's tokens (reused ones included) of the reply being written. */
+    val livePromptTokens: Int? = null,
 )
 
 class ChatViewModel(
@@ -67,6 +78,7 @@ class ChatViewModel(
     private val _state = MutableStateFlow(ChatUiState(conversationId))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
     val engineState: StateFlow<EngineState> = engine.state
+    val live: StateFlow<LiveReply?> = engine.live
 
     private var chatJob: Job? = null
     private var turn = 0L
@@ -97,6 +109,32 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             models.models.collect { rows -> _state.update { it.copy(models = rows) } }
+        }
+        viewModelScope.launch {
+            container.appSettings.showStats.collect { show -> _state.update { it.copy(showStats = show) } }
+        }
+        viewModelScope.launch {
+            val total = runCatching {
+                ActivityManager.MemoryInfo().also { application.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+            }.getOrDefault(0L)
+            _state.update { it.copy(totalRamBytes = total) }
+            // After a load and after each reply: what the model now holds.
+            engine.state.collectLatest { s ->
+                when (s) {
+                    is EngineState.Generating -> while (true) {
+                        // The cache and activations grow as the reply does.
+                        val pss = withContext(Dispatchers.Default) { processPssBytes() }
+                        _state.update { it.copy(ramBytes = pss) }
+                        delay(2_000)
+                    }
+                    is EngineState.Ready -> {
+                        val pss = withContext(Dispatchers.Default) { processPssBytes() }
+                        _state.update { it.copy(ramBytes = pss) }
+                    }
+                    EngineState.Idle, is EngineState.Failed -> _state.update { it.copy(ramBytes = null) }
+                    else -> Unit
+                }
+            }
         }
         viewModelScope.launch {
             conversations.markStreamingStopped(conversationId)
@@ -186,6 +224,16 @@ class ChatViewModel(
             engine.unload()
         }
     }
+
+    fun setShowStats(show: Boolean) {
+        viewModelScope.launch { runCatching { container.appSettings.setShowStats(show) } }
+    }
+
+    private fun processPssBytes(): Long? = runCatching {
+        val info = Debug.MemoryInfo()
+        Debug.getMemoryInfo(info)
+        info.totalPss * 1024L
+    }.getOrNull()
 
     fun unloadModel() {
         viewModelScope.launch {
@@ -350,6 +398,7 @@ class ChatViewModel(
                 }
 
                 var lastSave = 0L
+                _state.update { it.copy(livePromptTokens = plan.promptTokens) }
                 engine.chat(plan.messages, sampling).collect { event ->
                     when (event) {
                         is ChatEvent.Text -> {
