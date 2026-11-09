@@ -21,6 +21,7 @@ data class ChatsUiState(
 class ChatsViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as AetherChatApp).container
     private val _state = MutableStateFlow(ChatsUiState())
+    private var creating = false
     val state: StateFlow<ChatsUiState> = _state.asStateFlow()
 
     init {
@@ -36,18 +37,35 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Opens a fresh chat: the newest conversation when it has no messages yet
+     * (so New chat does not pile up empty ones), else a new conversation with
+     * the most recently used model. Without a model nothing is created and
+     * [onCreated] is not called; the welcome screen asks for one.
+     */
     fun create(onCreated: (Long) -> Unit) {
+        val empty = _state.value.summaries.maxByOrNull { it.updatedAt }?.takeIf { it.lastMessage == null }
+        if (empty != null) {
+            onCreated(empty.id)
+            return
+        }
         val model = _state.value.models.maxByOrNull { it.lastUsedAt ?: 0L }
             ?: _state.value.models.firstOrNull()
         if (model == null) {
             _state.update { it.copy(notice = "Download a model first from the library.") }
             return
         }
+        if (creating) return
+        creating = true
         viewModelScope.launch {
-            val settings = container.conversations.settingsFor(model)
-            val id = container.conversations.create(model, settings.systemPrompt)
-            _state.update { it.copy(notice = null) }
-            onCreated(id)
+            try {
+                val settings = container.conversations.settingsFor(model)
+                val id = container.conversations.create(model, settings.systemPrompt)
+                _state.update { it.copy(notice = null) }
+                onCreated(id)
+            } finally {
+                creating = false
+            }
         }
     }
 

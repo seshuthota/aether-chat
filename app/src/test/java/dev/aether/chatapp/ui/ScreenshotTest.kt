@@ -1,0 +1,187 @@
+package dev.aether.chatapp.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import dev.aether.chatapp.core.chat.ChatRole
+import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.FinishReason
+import dev.aether.chatapp.core.chat.MessageState
+import dev.aether.chatapp.core.chat.UiMessage
+import dev.aether.chatapp.core.data.ConversationSummary
+import dev.aether.chatapp.core.data.DownloadEntity
+import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.models.catalog.CatalogModel
+import dev.aether.chatapp.core.data.ModelEntity
+import dev.aether.chatapp.core.data.ModelSettingsEntity
+import dev.aether.chatapp.core.engine.Backend
+import dev.aether.chatapp.core.engine.EngineInfo
+import dev.aether.chatapp.core.engine.EngineState
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders the screens with sample data to PNG on the PC, light and dark, so
+ * the design can be looked at without a phone:
+ *
+ *     ./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest*'
+ *
+ * The images land in app/build/screenshots/. Nothing is compared; this is a
+ * viewer, not a regression test.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w400dp-h860dp-xhdpi")
+class ScreenshotTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val out = File("build/screenshots").apply { mkdirs() }
+
+    /** One render per theme: the content is set once, the theme switched between captures. */
+    private fun shoot(name: String, content: @Composable () -> Unit) {
+        val dark = mutableStateOf(false)
+        compose.setContent { AetherChatTheme(dark = dark.value) { content() } }
+        for (d in listOf(false, true)) {
+            dark.value = d
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            File(out, "$name-${if (d) "dark" else "light"}.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
+
+    private val qwen = ModelEntity(
+        id = "qwen", name = "Qwen2.5 0.5B Instruct", family = "Qwen2", architecture = "qwen2",
+        fileType = "Q4_0", path = "/x", sizeBytes = 428_730_208, sha256 = null, source = "catalog",
+        contextLength = 32768, backends = 7, addedAt = 0,
+    )
+    private val lfm = qwen.copy(id = "lfm", name = "LFM3 1.7B", family = "LFM3", fileType = "Q4_K_M", sizeBytes = 1_099_627_808)
+    private val gemma = qwen.copy(id = "gemma", name = "Gemma 4 E2B Instruct", family = "Gemma4", sizeBytes = 2_841_481_184, backends = 3)
+    private val settings = ModelSettingsEntity(
+        modelId = "qwen", backend = "CPU", cores = "2-7", contextLength = 4096, systemPrompt = null,
+        temperature = 0.7f, topP = 0.8f, maxTokens = 512, thinking = -1, lookup = 0, useFamilyDefaults = true,
+    )
+    private val ready = EngineState.Ready(EngineInfo("Qwen2.5 0.5B Instruct", Backend.CPU, 450, true, 4096))
+    private val stats = ChatStats(42, 51.0, 118, 640.0, 30, 118, FinishReason.END_OF_TURN)
+
+    private val conversation = listOf(
+        UiMessage(1, ChatRole.USER, "What's a good way to start learning chess?"),
+        UiMessage(
+            2, ChatRole.ASSISTANT,
+            "A good way to start is to learn the pieces, then play a lot of short games.\n\n" +
+                "1. **Learn how each piece moves**, and the special moves: castling, *en passant* and promotion.\n" +
+                "2. **Play quick games** against friends or an app, and look back at your mistakes.\n" +
+                "3. **Study simple endgames**, like king and queen against a king.\n\n" +
+                "Would you like a short practice plan for the first week?",
+            stats = stats, modelName = "Qwen2.5 0.5B Instruct", backend = "CPU",
+        ),
+        UiMessage(3, ChatRole.USER, "Yes please, 20 minutes a day."),
+        UiMessage(4, ChatRole.ASSISTANT, "", state = MessageState.STREAMING),
+    )
+
+    private val base = ChatUiState(conversationId = 1, model = qwen, models = listOf(qwen, lfm, gemma), settings = settings)
+
+    @Test
+    fun chat() = shoot("chat") {
+        ChatContent(base.copy(messages = conversation, streaming = true), ready, "", ChatActions())
+    }
+
+    @Test
+    fun chatFinished() = shoot("chat-finished") {
+        ChatContent(base.copy(messages = conversation.dropLast(2)), ready, "And for the second week?", ChatActions())
+    }
+
+    @Test
+    fun newChat() = shoot("new-chat") {
+        ChatContent(base, EngineState.Idle, "", ChatActions())
+    }
+
+    @Test
+    fun welcome() = shoot("welcome") {
+        ChatContent(ChatUiState(conversationId = 0), EngineState.Idle, "", ChatActions())
+    }
+
+    @Test
+    fun drawer() = shoot("drawer") {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        val summaries = listOf(
+            ConversationSummary(1, "Learning chess", "qwen", "Qwen2.5 0.5B", now - day * 10, now - 60_000, "Yes please"),
+            ConversationSummary(2, "Poem about the sea", "lfm", "LFM3 1.7B", now - day * 2, now - day, "Waves"),
+            ConversationSummary(3, "Reminder email to the landlord", "qwen", "Qwen2.5 0.5B", now - day * 4, now - day * 3, "Dear"),
+            ConversationSummary(4, "What is 17 × 23?", "gemma", "Gemma 4", now - day * 5, now - day * 5, "391"),
+            ConversationSummary(5, "Home workout plan", "qwen", "Qwen2.5 0.5B", now - day * 40, now - day * 40, "Warm up"),
+        )
+        Box(Modifier.fillMaxSize()) {
+            ChatContent(base.copy(messages = conversation.take(2)), ready, "", ChatActions())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)))
+            Surface(
+                Modifier.width(310.dp).fillMaxHeight().align(Alignment.CenterStart),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                DrawerContent(summaries, currentId = 1, modelCount = 3, actions = DrawerActions(), now = now)
+            }
+        }
+    }
+
+    @Test
+    fun modelSheet() = shoot("model-sheet") {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            ModelSheetContent(listOf(qwen, lfm, gemma), qwen, "CPU", true, {}, {}, {})
+        }
+    }
+
+    @Test
+    fun settings() = shoot("settings") {
+        ChatSettingsContent(qwen, settings, null, 8192, { _, _ -> }, {})
+    }
+
+    private val catalog = listOf(
+        CatalogModel("q", "Qwen2.5 0.5B Instruct", "Qwen2", "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "9217f5db", "qwen2.5-0.5b-instruct-q4_0.gguf", 428_730_208, backends = listOf("cpu", "gpu", "dsp"), context = 32768, notes = "Smallest; a good first download"),
+        CatalogModel("s", "SmolLM2 1.7B Instruct", "SmolLM2", "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF", "2d4a76a3", "smollm2-1.7b-instruct-q4_k_m.gguf", 1_055_609_536, backends = listOf("cpu", "gpu", "dsp"), context = 8192, notes = "SmolLM2; chat template checked by the engine"),
+        CatalogModel("l", "LFM3 1.7B", "LFM3", "LiquidAI/LFM3-1.7B-GGUF", "cd0c74c5", "LFM3-1.7B-Q4_K_M.gguf", 1_099_627_808, backends = listOf("cpu", "gpu", "dsp"), context = 32768, notes = "Reasons before it answers"),
+        CatalogModel("g", "Gemma 4 E2B Instruct", "Gemma4", "ggml-org/gemma-4-E2B-it-GGUF", "6938c58e", "gemma-4-E2B-it-Q4_0.gguf", 2_841_481_184, backends = listOf("cpu", "gpu"), context = 32768, notes = "The largest; needs 3 GB free"),
+    )
+
+    @Test
+    fun models() = shoot("models") {
+        val download = DownloadEntity(
+            "d", "LiquidAI/LFM3-1.7B-GGUF", "cd0c74c5", "LFM3-1.7B-Q4_K_M.gguf", "", 1_099_627_808, null,
+            412_000_000, DownloadState.DOWNLOADING, null, "", 0,
+        )
+        val state = LibraryUiState(
+            models = listOf(qwen, gemma),
+            downloads = listOf(download),
+            disk = DiskInfo(freeBytes = 41_200_000_000, usedBytes = 3_270_000_000),
+        )
+        LibraryContent(state, LibraryActions(), fileExists = { true })
+    }
+
+    @Test
+    fun catalog() = shoot("catalog") {
+        LibraryContent(LibraryUiState(route = LibraryRoute.Catalog, catalog = catalog, models = listOf(qwen.copy(path = "/m/qwen2.5-0.5b-instruct-q4_0.gguf"))), LibraryActions())
+    }
+}

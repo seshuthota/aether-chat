@@ -2,43 +2,123 @@ package dev.aether.chatapp
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.aether.chatapp.core.engine.EngineState
+import dev.aether.chatapp.ui.AboutDialog
 import dev.aether.chatapp.ui.AetherChatTheme
+import dev.aether.chatapp.ui.ChatActions
+import dev.aether.chatapp.ui.ChatContent
 import dev.aether.chatapp.ui.ChatScreen
-import dev.aether.chatapp.ui.ChatsScreen
+import dev.aether.chatapp.ui.ChatUiState
+import dev.aether.chatapp.ui.ChatsViewModel
+import dev.aether.chatapp.ui.DrawerActions
+import dev.aether.chatapp.ui.DrawerContent
 import dev.aether.chatapp.ui.LibraryScreen
+import kotlinx.coroutines.launch
 
+/**
+ * One chat at a time with the conversations in a drawer, as chat apps do.
+ * The app opens on a fresh chat; the model library is the other screen.
+ */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             AetherChatTheme {
-                var route by rememberSaveable { mutableStateOf("chats") }
-                when {
-                    route == "library" -> LibraryScreen(onBack = { route = "chats" })
-                    route.startsWith("chat:") -> {
-                        val id = route.removePrefix("chat:").toLongOrNull()
-                        if (id == null) {
-                            route = "chats"
-                        } else {
+                val chats: ChatsViewModel = viewModel()
+                val chatsState by chats.state.collectAsStateWithLifecycle()
+                var current by rememberSaveable { mutableStateOf<Long?>(null) }
+                var library by rememberSaveable { mutableStateOf(false) }
+                var about by rememberSaveable { mutableStateOf(false) }
+                val drawer = rememberDrawerState(DrawerValue.Closed)
+                val scope = rememberCoroutineScope()
+
+                // With no chat open, open a fresh one as soon as there is a
+                // model to chat with.
+                LaunchedEffect(chatsState.models, current) {
+                    if (current == null && chatsState.models.isNotEmpty()) chats.create { current = it }
+                }
+
+                fun newChat() {
+                    scope.launch { drawer.close() }
+                    chats.create { current = it }
+                }
+
+                if (library) {
+                    BackHandler { library = false }
+                    LibraryScreen(onBack = { library = false })
+                } else {
+                    ModalNavigationDrawer(
+                        drawerState = drawer,
+                        drawerContent = {
+                            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                                DrawerContent(
+                                    summaries = chatsState.summaries,
+                                    currentId = current,
+                                    modelCount = chatsState.models.size,
+                                    actions = DrawerActions(
+                                        onNewChat = ::newChat,
+                                        onOpenChat = { id ->
+                                            current = id
+                                            scope.launch { drawer.close() }
+                                        },
+                                        onModels = {
+                                            scope.launch { drawer.close() }
+                                            library = true
+                                        },
+                                        onAbout = { about = true },
+                                        onRename = chats::rename,
+                                        onDelete = { id ->
+                                            chats.delete(id)
+                                            if (id == current) current = null
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        if (drawer.isOpen) BackHandler { scope.launch { drawer.close() } }
+                        val id = current
+                        if (id != null) {
                             ChatScreen(
                                 conversationId = id,
-                                onBack = { route = "chats" },
-                                onOpenLibrary = { route = "library" },
+                                onOpenDrawer = { scope.launch { drawer.open() } },
+                                onNewChat = ::newChat,
+                                onOpenLibrary = { library = true },
+                            )
+                        } else {
+                            // No model yet: the welcome, which leads to the library.
+                            ChatContent(
+                                state = ChatUiState(conversationId = 0, models = chatsState.models),
+                                engineState = EngineState.Idle,
+                                input = "",
+                                actions = ChatActions(
+                                    onOpenDrawer = { scope.launch { drawer.open() } },
+                                    onGetModel = { library = true },
+                                    onOpenModels = { library = true },
+                                    onAbout = { about = true },
+                                ),
                             )
                         }
                     }
-                    else -> ChatsScreen(
-                        onOpenChat = { id -> route = "chat:$id" },
-                        onOpenLibrary = { route = "library" },
-                    )
                 }
+                if (about) AboutDialog { about = false }
             }
         }
     }
