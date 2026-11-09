@@ -571,7 +571,7 @@ private fun SearchContent(state: LibraryUiState, onSearch: (String) -> Unit, onO
         }
         if (state.searchDone && state.searchResults.isEmpty() && state.busy == null) {
             Text(
-                "No GGUF models found.",
+                if (state.searchHidden > 0) "No models the app can run yet. $ENGINE_RUNS" else "No GGUF models found.",
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -583,6 +583,15 @@ private fun SearchContent(state: LibraryUiState, onSearch: (String) -> Unit, onO
         ) {
             items(state.searchResults, key = { it.id }) { model ->
                 SearchRow(model, onClick = { onOpen(model) })
+            }
+            if (state.searchHidden > 0 && state.searchResults.isNotEmpty()) {
+                item {
+                    Text(
+                        "${state.searchHidden} more ${if (state.searchHidden == 1) "result is" else "results are"} hidden: models the app cannot run yet. $ENGINE_RUNS",
+                        style = MetaText,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -603,7 +612,7 @@ private fun SearchRow(model: HfModel, onClick: () -> Unit) {
                 Text(facts.joinToString(" · "), style = MetaText)
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SupportChip(support.support, known = model.gguf?.architecture != null)
+                    SupportChip(support.support)
                     if (model.isGated) {
                         Spacer(Modifier.width(6.dp))
                         Chip("Needs a token", MaterialTheme.colorScheme.error)
@@ -630,10 +639,9 @@ private fun Chip(text: String, color: Color) {
 }
 
 @Composable
-private fun SupportChip(support: ModelSupport, known: Boolean = true) {
+private fun SupportChip(support: ModelSupport) {
     val scheme = MaterialTheme.colorScheme
     when {
-        !known -> Chip("Architecture unknown", scheme.onSurfaceVariant)
         support == ModelSupport.SUPPORTED -> Chip("Supported", scheme.primary)
         support == ModelSupport.EXPERIMENTAL -> Chip("Experimental", scheme.tertiary)
         else -> Chip("Not supported", scheme.error)
@@ -661,10 +669,17 @@ private fun RepoContent(state: LibraryUiState, route: LibraryRoute.Repo, actions
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { RepoHeader(state, route) }
-        if (state.variants.isEmpty() && state.busy == null) {
-            item { Text("No GGUF files in this repository.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        val shown = state.shown
+        val hidden = state.variants - shown.toSet()
+        if (shown.isEmpty() && state.busy == null) {
+            item {
+                Text(
+                    if (state.variants.isEmpty()) "No GGUF files in this repository." else "None of this repository's files can run in the app yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (route.catalog == null && state.variants.isNotEmpty()) {
+        if (route.catalog == null && shown.isNotEmpty()) {
             item {
                 RecommendedCard(
                     recommendation = recommendation,
@@ -675,7 +690,7 @@ private fun RepoContent(state: LibraryUiState, route: LibraryRoute.Repo, actions
             }
             item {
                 Column(Modifier.padding(top = 8.dp)) {
-                    SectionTitle("All variants (${state.variants.size})")
+                    SectionTitle("Variants (${shown.size})")
                     Text(
                         "Larger files keep more of the original quality but need more memory and reply slower. " +
                             "\"Likely runs\" is read from the file name; a check reads the file's header (a few MB) to be sure.",
@@ -684,7 +699,7 @@ private fun RepoContent(state: LibraryUiState, route: LibraryRoute.Repo, actions
                 }
             }
         }
-        items(state.variants, key = { it.key }) { variant ->
+        items(shown, key = { it.key }) { variant ->
             val tag = when (variant) {
                 recommendation.recommended -> "Recommended"
                 recommendation.bestQuality -> "Best quality that fits"
@@ -693,8 +708,32 @@ private fun RepoContent(state: LibraryUiState, route: LibraryRoute.Repo, actions
             }
             VariantCard(row(variant), tag, actions)
         }
+        if (hidden.isNotEmpty()) {
+            item { HiddenVariants(hidden) }
+        }
     }
 }
+
+/** What was left out of the list, so a missing Q5_K_M or IQ4_XS is not a mystery. */
+@Composable
+private fun HiddenVariants(hidden: List<GgufVariant>) {
+    val split = hidden.filter { it.isSplit }
+    val formats = (hidden - split.toSet()).map { it.label ?: it.file.fileName }
+    val text = buildList {
+        if (formats.isNotEmpty()) add("${formats.joinToString(", ")}: formats the app cannot run yet.")
+        if (split.isNotEmpty()) {
+            add("${split.joinToString(", ") { it.label ?: it.file.fileName }}: split into several files; the app loads single files.")
+        }
+    }.joinToString(" ")
+    Text(
+        "Not shown (${hidden.size}). $text",
+        style = MetaText,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+    )
+}
+
+private const val ENGINE_RUNS = "It runs Qwen2.5, SmolLM2, LFM3, Gemma 4 and Qwen3.5 models."
+
 
 @Composable
 private fun RepoHeader(state: LibraryUiState, route: LibraryRoute.Repo) {
@@ -725,7 +764,7 @@ private fun RepoHeader(state: LibraryUiState, route: LibraryRoute.Repo) {
         )
         val support = repoSupport(gguf, info.id)
         Spacer(Modifier.height(6.dp))
-        SupportChip(support.support, known = gguf?.architecture != null)
+        if (gguf?.architecture != null) SupportChip(support.support)
         support.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
         if (info.isGated && state.token == null) {
             Text(

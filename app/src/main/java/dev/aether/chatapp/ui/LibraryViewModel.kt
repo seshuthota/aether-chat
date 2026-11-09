@@ -20,7 +20,9 @@ import dev.aether.chatapp.core.models.hf.HfModel
 import dev.aether.chatapp.core.models.hf.HfRepo
 import dev.aether.chatapp.core.models.hf.Quant
 import dev.aether.chatapp.core.models.hf.Recommendation
+import dev.aether.chatapp.core.models.hf.engineRuns
 import dev.aether.chatapp.core.models.hf.recommend
+import dev.aether.chatapp.core.models.hf.shownVariants
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,9 +59,12 @@ data class LibraryUiState(
     val catalog: List<CatalogModel> = emptyList(),
     val searchQuery: String = "",
     val searchResults: List<HfModel> = emptyList(),
+    /** Results left out because the engine does not run their architecture. */
+    val searchHidden: Int = 0,
     val searchDone: Boolean = false,
     /** The open repository (its Hub metadata), or null for a catalog entry. */
     val repoInfo: HfRepo? = null,
+    /** Every variant in the repository; the screen shows [shown]. */
     val variants: List<GgufVariant> = emptyList(),
     /** Header checks by the variant's first file path. */
     val previews: Map<String, PreviewState> = emptyMap(),
@@ -79,6 +84,9 @@ data class LibraryUiState(
         }.toMap()
 
     val recommendation: Recommendation get() = recommend(variants, totalRamBytes, checked)
+
+    /** The variants the engine may run; the others are counted, not listed. */
+    val shown: List<GgufVariant> get() = shownVariants(variants, checked)
 }
 
 /** A checked file the engine can load and chat with. */
@@ -147,9 +155,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         if (clean.isEmpty()) return
         _state.update { it.copy(searchQuery = clean, busy = "Searching Hugging Face…", searchDone = false) }
         viewModelScope.launch {
-            runCatching { container.hf.search(clean) }
+            // Only models the engine runs are listed; ask for more to make up for those left out.
+            runCatching { container.hf.search(clean, limit = 60) }
                 .onSuccess { results ->
-                    _state.update { it.copy(searchResults = results, searchDone = true, busy = null) }
+                    val runs = results.filter { it.engineRuns }
+                    _state.update {
+                        it.copy(searchResults = runs, searchHidden = results.size - runs.size, searchDone = true, busy = null)
+                    }
                 }
                 .onFailure { error ->
                     _state.update { it.copy(busy = null, searchDone = true, notice = message(error)) }

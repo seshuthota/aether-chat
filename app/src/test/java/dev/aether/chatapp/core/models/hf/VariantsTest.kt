@@ -171,6 +171,25 @@ class VariantsTest {
         }
     }
 
+    @Test
+    fun onlyWhatTheEngineRunsIsShown() {
+        val qwen = HfModel("bartowski/Qwen2.5-1.5B-Instruct-GGUF", gguf = HfGguf(1_543_714_304, "qwen2", 32768, QWEN))
+        assertTrue(qwen.engineRuns)
+        assertFalse(HfModel("unsloth/Qwen3-8B-GGUF", gguf = HfGguf(8_190_735_360, "qwen3", 40960, "{{ x }}")).engineRuns)
+        assertFalse(HfModel("someone/no-metadata").engineRuns)
+
+        val variants = tree("bartowski-qwen2.5-1.5b")
+        assertEquals(
+            listOf("F16", "Q8_0", "Q6_K_L", "Q6_K", "Q4_K_L", "Q4_K_M", "Q4_0"),
+            shownVariants(variants, emptyMap()).map { it.label },
+        )
+        // A failed header check hides the variant too.
+        val afterCheck = shownVariants(variants, mapOf(variants.byLabel("Q4_0").key to Checked.FAILS))
+        assertFalse(afterCheck.any { it.label == "Q4_0" })
+        // Split variants are never shown.
+        assertTrue(shownVariants(tree("unsloth-qwen3-32b"), emptyMap()).none { it.isSplit })
+    }
+
     private companion object {
         const val QWEN = "{{- '<|im_start|>system\\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\\n' }}"
     }

@@ -42,6 +42,7 @@ import dev.aether.chatapp.core.models.hf.HfGguf
 import dev.aether.chatapp.core.models.hf.HfModel
 import dev.aether.chatapp.core.models.hf.HfRepo
 import dev.aether.chatapp.core.models.hf.HfTreeEntry
+import dev.aether.chatapp.core.models.hf.engineRuns
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -202,7 +203,11 @@ class ScreenshotTest {
     fun search() = shoot("search") {
         val results = json.decodeFromString<List<HfModel>>(fixture("search-expand.json")).take(6) +
             HfModel("unsloth/Qwen3-8B-GGUF", downloads = 151_000, gguf = HfGguf(8_190_735_360, "qwen3", 40960, "{{ x }}"))
-        LibraryContent(LibraryUiState(route = LibraryRoute.Search, searchQuery = "qwen2.5 1.5b", searchResults = results, searchDone = true), LibraryActions())
+        val shown = results.filter { it.engineRuns }
+        LibraryContent(
+            LibraryUiState(route = LibraryRoute.Search, searchQuery = "qwen2.5 1.5b", searchResults = shown, searchHidden = results.size - shown.size, searchDone = true),
+            LibraryActions(),
+        )
     }
 
     @Test

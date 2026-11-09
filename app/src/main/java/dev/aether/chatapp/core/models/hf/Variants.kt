@@ -225,6 +225,22 @@ fun repoSupport(gguf: HfGguf?, repoId: String): RepoSupport {
     return RepoSupport(support, reason)
 }
 
+/**
+ * Whether a search result is a model the engine runs: the Hub names its
+ * architecture and the engine supports it. Repositories the Hub has no GGUF
+ * metadata for are left out too; there is nothing to show about them.
+ */
+val HfModel.engineRuns: Boolean
+    get() = gguf?.architecture != null && repoSupport(gguf, id).support != ModelSupport.UNSUPPORTED
+
+/**
+ * The variants worth showing: those not known to fail (by name, by a header
+ * check, or split into parts the app cannot load). The count of the others
+ * goes in a footnote.
+ */
+fun shownVariants(variants: List<GgufVariant>, checked: Map<String, Checked>): List<GgufVariant> =
+    variants.filter { it.runs(checked[it.key]) != Prediction.WONT_RUN }
+
 /** "1.5B", "494M": a parameter count as model pages write it. */
 fun paramsLabel(total: Long?): String? = when {
     total == null || total <= 0 -> null
