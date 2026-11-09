@@ -14,14 +14,27 @@ file records what the app measured on the iQOO 13, with the app's own
 | Qwen2.5 0.5B Q4_0 | CPU 2-7 | 439–455 ms | 59 decode tok | 141–148 tok/s | Measure, ctx 4096, downloaded |
 | Qwen2.5 0.5B Q4_0 | GPU | 2044 ms | 44 decode tok | 88.3 tok/s | Measure, GPU + CPU prompt |
 | Qwen2.5 0.5B Q4_0 | DSP | 296 ms | 47 decode tok | 93.5 tok/s | Measure |
-| LFM3 1.7B Q4_K_M | — | — | — | — | download/pause/resume only |
-| SmolLM2 360M Q8_0 | — | — | — | — | downloaded; chat pending |
-| Gemma 4 E2B Q4_0 | — | — | — | — | not downloaded |
+| LFM3 1.7B Q4_K_M | CPU | — | — | — | chats correctly (ChatTemplateDeviceTest, 2026-11-09); not measured |
+| SmolLM2 360M Q8_0 | CPU | — | — | — | chats correctly (ChatTemplateDeviceTest, 2026-11-09); not measured |
+| Gemma 4 E2B Q4_0 | CPU | — | — | — | chats correctly (ChatTemplateDeviceTest, 2026-11-09); not measured |
 
 The speeds are from a single warm run, not a cooled benchmark; the phone
 was at 38–46 °C. Use the "Measure" button in Chat settings for a consistent
 CPU/GPU/DSP run on one model; it loads each backend, generates 32 greedy
 tokens and reports load, prefill and decode.
+
+## Against llama.cpp
+
+`scripts/bench-vs-llama.sh OUT [catalog-id ...]` measures the catalog
+models with the pinned engine's CLI and an unmodified llama.cpp
+(`scripts/build-llama-cpp.sh`: llama.cpp's own Snapdragon preset, CPU +
+OpenCL + Hexagon v79), each backend through the engine's
+`bench/compare.sh`: the same file, cores 2-7, the screen held on, cooled
+below 40 °C, two rounds in opposite order, median and min-max. Its
+`summary.md` goes here and into the README's table.
+
+So far only Qwen2.5 0.5B Q4_0 has been compared (the engine's run against
+llama.cpp `d00685831`, in the README). The rest is pending a phone session.
 
 ## Defaults
 

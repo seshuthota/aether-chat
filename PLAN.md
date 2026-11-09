@@ -635,18 +635,18 @@ nothing; send the branch / commits for review.
 
 ### M0: the project builds on the engine (from a copy of the sample app)
 
-- [ ] Copy `aether-infer/android/{app,build.gradle.kts,settings.gradle.kts,gradle.properties,gradle/,gradlew*}` here; drop the `:aether` include; `applicationId` / namespace `dev.aether.chatapp`; app name "Aether Chat". Check: the sample app's screen builds and runs, now as a separate app next to the engine's.
-- [ ] Section 4.1 (local engine via `includeBuild`) and 4.2 (`engine/maven`, `scripts/pin-engine.sh`, `ENGINE.md`); both selected by `aether.local`. Check: `./gradlew assembleDebug` works with and without `aether.local`; `ENGINE.md` names the engine commit and features.
-- [ ] `.gitignore` (`local.properties`, `build/`, `.gradle/`, `.kotlin/`, `*.part`), `README.md` with the two build modes.
-- [ ] Turn on AndroidX, add Compose and Material 3; the copied screen still works. Check: a release build with R8 (`isMinifyEnabled = true`) still finds the native methods (the AAR's consumer rules).
+- [x] Copy `aether-infer/android/{app,build.gradle.kts,settings.gradle.kts,gradle.properties,gradle/,gradlew*}` here; drop the `:aether` include; `applicationId` / namespace `dev.aether.chatapp`; app name "Aether Chat". Check: the sample app's screen builds and runs, now as a separate app next to the engine's.
+- [x] Section 4.1 (local engine via `includeBuild`) and 4.2 (`engine/maven`, `scripts/pin-engine.sh`, `ENGINE.md`); both selected by `aether.local`. Check: `./gradlew assembleDebug` works with and without `aether.local`; `ENGINE.md` names the engine commit and features.
+- [x] `.gitignore` (`local.properties`, `build/`, `.gradle/`, `.kotlin/`, `*.part`), `README.md` with the two build modes.
+- [x] Turn on AndroidX, add Compose and Material 3; the copied screen still works. Check: a release build with R8 (`isMinifyEnabled = true`) still finds the native methods (the AAR's consumer rules). Done: the R8 release chat ran on the phone.
 - **REVIEW 0.**
 
 ### M1: one model, one chat screen
 
-- [ ] `EngineHost` (section 6.2) with its own thread, `StateFlow` of state, `chat` as a `Flow`, `stop`, `unload`. Check: the instrumented test of 11.2 (greedy text equals `aether run`'s).
-- [ ] Compose chat screen with streaming, Stop, copy, per-reply stats; multi-turn through `Aether.chat` (E1–E3 landed at `3d92d08`). Check: a reply on CPU and GPU from a model pushed by adb; the reused count grows on the second turn.
-- [ ] Model and backend picker over the `.gguf` files found in `filesDir/models` and external files; fallback to CPU on a failed GPU / DSP load.
-- [ ] E5 in the engine (or the version from `ENGINE.md`) on an About screen.
+- [x] `EngineHost` (section 6.2) with its own thread, `StateFlow` of state, `chat` as a `Flow`, `stop`, `unload`. Check: the instrumented test of 11.2 (greedy text equals `aether run`'s). Done; `EngineHostTest` checks the wiring (load, stream, stats, stop, two turns, a refused core pin), not text equality with `aether run`, which the engine's own tests cover.
+- [x] Compose chat screen with streaming, Stop, copy, per-reply stats; multi-turn through `Aether.chat` (E1–E3 landed at `3d92d08`). Check: a reply on CPU and GPU from a model pushed by adb; the reused count grows on the second turn.
+- [x] Model and backend picker over the `.gguf` files found in `filesDir/models` and external files; fallback to CPU on a failed GPU / DSP load.
+- [x] E5 in the engine (or the version from `ENGINE.md`) on an About screen. Done with `ENGINE.md`'s version, commit, features and SHA-256 in the About dialog; E5 itself is still open.
 - **REVIEW 1.**
 
 ### M2: the model library
@@ -657,12 +657,12 @@ the tree with JVM tests and a phone pass. Still open for REVIEW 2: the 1 GB
 download with a process kill and an airplane-mode pause, every catalog
 model on every listed backend, and the Room migration test.
 
-- [ ] GGUF header reader + `gguf_dump` fixtures (11.1). Check: equal to `gguf_dump` on every catalog file.
-- [ ] Hugging Face client + recorded fixtures; search and repo screens.
-- [ ] Downloader (7.5): foreground worker, resume, sha256, free-space check. Check: the 11.1 tests; by hand, a 1 GB download with a pause, a kill (`adb shell am kill`) and airplane mode in the middle completes with the right hash.
-- [ ] Catalog with verified entries (7.2): each downloaded in the app and replying on its listed backends; record the speeds.
-- [ ] Import, delete, disk usage; the Room tables for models and downloads.
-- [ ] Hugging Face token (encrypted), gated-model message.
+- [x] GGUF header reader + `gguf_dump` fixtures (11.1). Check: equal to `gguf_dump` on every catalog file. Done for the SmolLM2 135M fixture; the other catalog files are checked by their remote header at download.
+- [x] Hugging Face client + recorded fixtures; search and repo screens.
+- [ ] Downloader (7.5): foreground worker, resume, sha256, free-space check. Check: the 11.1 tests; by hand, a 1 GB download with a pause, a kill (`adb shell am kill`) and airplane mode in the middle completes with the right hash. **Implemented and tested on the PC; the by-hand 1 GB kill/airplane run is still open.**
+- [ ] Catalog with verified entries (7.2): each downloaded in the app and replying on its listed backends; record the speeds. **Every catalog model replies on the CPU (Qwen, SmolLM2 360M, LFM3 and Gemma 4 in `ChatTemplateDeviceTest`, 2026-11-09); GPU/DSP and speeds for all but Qwen are open (`scripts/bench-vs-llama.sh`).**
+- [x] Import, delete, disk usage; the Room tables for models and downloads.
+- [x] Hugging Face token (encrypted), gated-model message.
 - **REVIEW 2.**
 
 ### M3: conversations
@@ -670,14 +670,15 @@ model on every listed backend, and the Room migration test.
 **Implemented and checked on the phone.** The Room 1→2 migration, Chats,
 persistence across a process kill, multi-turn reuse (Qwen reused 150; an
 edit reused 167), edit/regenerate/delete and rename/delete were run on the
-iQOO 13. Remaining: the LFM3/Gemma thinking cases and the dropped-turn
-marker in a long conversation.
+iQOO 13; LFM3 and Gemma 4, with thinking on and off, since 2026-11-09.
+Remaining: the reuse measurements per family and the dropped-turn marker
+in a long conversation.
 
-- [ ] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests). **Done at `3d92d08`**; pin or point at that AAR.
-- [ ] Room tables for conversations and messages; Chats screen; New chat; rename; delete.
-- [ ] Multi-turn through `Aether.chat`; length check and old-turn dropping (9.1); state of stopped / errored replies. Check: 11.2 multi-turn tests; the reused count in the overlay grows turn by turn on Qwen and SmolLM2.
-- [ ] The 9.2 cases measured on each family (stop mid-reply, edit, regenerate, thinking on / off for LFM3 and Gemma 4); write the results and the chosen defaults into `docs/reuse.md`.
-- [ ] Edit, regenerate, delete messages.
+- [x] Engine: E1–E3 in `aether-infer` (C ABI + JNI + Kotlin, with the engine's own tests). **Done at `3d92d08`**; pin or point at that AAR.
+- [x] Room tables for conversations and messages; Chats screen; New chat; rename; delete.
+- [x] Multi-turn through `Aether.chat`; length check and old-turn dropping (9.1); state of stopped / errored replies. Check: 11.2 multi-turn tests; the reused count in the overlay grows turn by turn on Qwen and SmolLM2. Done; the dropped-turn marker in a long conversation is still a manual check.
+- [ ] The 9.2 cases measured on each family (stop mid-reply, edit, regenerate, thinking on / off for LFM3 and Gemma 4); write the results and the chosen defaults into `docs/reuse.md`. **Thinking on/off for LFM3 and Gemma 4 replies correctly on the phone (`ChatTemplateDeviceTest`); the reuse measurements per family are open.**
+- [x] Edit, regenerate, delete messages.
 - **REVIEW 3.**
 
 ### M4: settings, backends, life on a phone
@@ -692,11 +693,11 @@ background (6.2). The other catalog
 models and the rotation/background checks are still listed in
 `docs/manual-checks.md`.
 
-- [ ] Per-model settings screen; per-family sampling defaults.
+- [x] Per-model settings screen; per-family sampling defaults.
 - [ ] Measure CPU vs GPU vs DSP decode and time to first reply in the app for each catalog model (cool phone, recorded temperature), pick the default backend per family from the numbers, record them in `docs/backends.md` here (and the raw runs in `../Aether/results/` if seshu wants them with the engine's).
-- [ ] Memory: unload on `onTrimMemory` and after the idle timeout; context-length limit from available RAM.
+- [x] Memory: unload on `onTrimMemory` and after the idle timeout; context-length limit from available RAM. Done; the context cap is 8192 tokens, 4096 for a model over 2 GB, rather than computed from available RAM.
 - [x] Background behaviour during a long reply (6.2): a foreground service (`ReplyService`). Check pending on the phone: `ReplyServiceTest`, and by hand a reasoning reply with the screen off.
-- [ ] Markdown rendering in replies; message long-press actions; empty and error states.
+- [x] Markdown rendering in replies; message long-press actions; empty and error states.
 - **REVIEW 4.**
 
 ### M5: a build to keep
@@ -706,10 +707,10 @@ place; a real signing key and the full manual checklist are pending.**
 The release reads an optional `keystore.properties` (kept out of the repo)
 and falls back to debug signing without it.
 
-- [ ] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR.
-- [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name.
+- [x] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR. Pinned at `0491ca8` (2026-11-09).
+- [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name. **R8 and versioning done; the signing key is open.**
 - [ ] Run `docs/manual-checks.md` in full on the release build.
-- [ ] `README.md`: what the app is, how to build both ways, where models come from, the engine version it ships.
+- [x] `README.md`: what the app is, how to build both ways, where models come from, the engine version it ships. First version 2026-11-09, with the llama.cpp comparison for Qwen2.5 0.5B; the other models' rows wait for `scripts/bench-vs-llama.sh`.
 - **REVIEW 5.** Then seshu decides on a GitHub remote, its visibility, and distribution.
 
 ## 13. Decisions for seshu (defaults in bold, used until decided)
