@@ -161,7 +161,7 @@ class GgufReader(private val source: GgufSource) {
         val notes = buildList {
             if (architecture in CHATML_ARCHITECTURES && template == null) {
                 add(BASE_MODEL_NOTE)
-            } else if (support == ModelSupport.EXPERIMENTAL) {
+            } else if (support == ModelSupport.EXPERIMENTAL && architecture != "qwen35") {
                 add("Experimental: the engine renders this model's chat as plain ChatML, unchecked for this model.")
             }
             if (support == ModelSupport.UNSUPPORTED && architecture in CHATML_ARCHITECTURES) {
@@ -171,7 +171,8 @@ class GgufReader(private val source: GgufSource) {
                 add("DSP is not available for Gemma 4.")
             }
             if (splitCount > 1) add("Split GGUF; the app loads one file.")
-            if (backends.isEmpty()) add("The engine cannot load this file.")
+            if (backends.isEmpty()) add(unsupportedReason(tensors) ?: "The engine cannot load this file.")
+            if (architecture == "qwen35" && backends.isNotEmpty()) add("Qwen3.5 runs on the CPU only.")
         }
 
         return GgufInfo(
@@ -340,6 +341,7 @@ class GgufReader(private val source: GgufSource) {
             "qwen2" -> "Qwen2"
             "lfm3" -> "LFM3"
             "gemma4" -> "Gemma 4"
+            "qwen35" -> "Qwen3.5"
             "llama" -> "Llama"
             else -> architecture.ifBlank { "Unknown" }
         }
@@ -357,6 +359,8 @@ class GgufReader(private val source: GgufSource) {
          */
         fun supportFor(architecture: String, name: String, template: String?): ModelSupport = when (architecture) {
             "lfm3", "gemma4" -> ModelSupport.SUPPORTED
+            // Rendered with its own template on the CPU; not checked on the phone yet.
+            "qwen35" -> ModelSupport.EXPERIMENTAL
             in CHATML_ARCHITECTURES -> when {
                 template != null && !template.contains("<|im_start|>") -> ModelSupport.UNSUPPORTED
                 architecture == "qwen2" && template?.contains("You are Qwen, created by Alibaba Cloud") == true ->
@@ -397,10 +401,12 @@ class GgufReader(private val source: GgufSource) {
          */
         fun computeBackends(architecture: String, tensors: List<GgufTensor>): Set<Backend> {
             if (tensors.isEmpty()) return emptySet()
-            val cpu = tensors.all { it.type in CPU_TYPES }
+            val cpu = tensors.all { runsOnCpu(it) }
             val matrices = tensors.filter { it.dims.size >= 2 }
-            val quantizedMatrices = matrices.isNotEmpty() && matrices.all { it.type in MATRIX_TYPES }
-            val gpu = cpu && quantizedMatrices
+            val quantizedMatrices = matrices.isNotEmpty() &&
+                matrices.all { it.type in MATRIX_TYPES || (it.type == GgufTensorType.Q5_K && it.name in LOOKUP_TABLES) }
+            // Qwen3.5's linear-attention layers have a CPU path only.
+            val gpu = cpu && quantizedMatrices && architecture != "qwen35"
             val dsp = gpu && architecture != "gemma4"
             return buildSet {
                 if (cpu) add(Backend.CPU)
@@ -408,6 +414,30 @@ class GgufReader(private val source: GgufSource) {
                 if (dsp) add(Backend.DSP)
             }
         }
+
+        /**
+         * Why the engine cannot load these tensors, in words, or null when it
+         * can: the formats it has no kernels for, named the way a model page
+         * names them.
+         */
+        fun unsupportedReason(tensors: List<GgufTensor>): String? {
+            val bad = tensors.filterNot { runsOnCpu(it) }.map { it.type.label }.distinct().sorted()
+            return when {
+                tensors.isEmpty() -> "The file has no tensors."
+                bad.isEmpty() -> null
+                else -> "It uses ${bad.joinToString(", ")} weights, which the engine cannot run yet."
+            }
+        }
+
+        private fun runsOnCpu(t: GgufTensor): Boolean =
+            t.type in CPU_TYPES || (t.type == GgufTensorType.Q5_K && t.name in LOOKUP_TABLES)
+
+        /**
+         * The engine reads Q5_K only for tables it looks rows up in (Gemma 4's
+         * per-layer embeddings), not for weights it multiplies: a Q5_K_M or
+         * Q4_K_S file, whose layers carry Q5_K, does not load.
+         */
+        private val LOOKUP_TABLES = setOf("per_layer_token_embd.weight")
 
         private val CPU_TYPES = setOf(
             GgufTensorType.F32,
@@ -417,7 +447,6 @@ class GgufReader(private val source: GgufSource) {
             GgufTensorType.Q4_0,
             GgufTensorType.Q5_0,
             GgufTensorType.Q4_K,
-            GgufTensorType.Q5_K,
             GgufTensorType.Q6_K,
         )
 
@@ -426,7 +455,6 @@ class GgufReader(private val source: GgufSource) {
             GgufTensorType.Q5_0,
             GgufTensorType.Q8_0,
             GgufTensorType.Q4_K,
-            GgufTensorType.Q5_K,
             GgufTensorType.Q6_K,
             GgufTensorType.BF16,
         )

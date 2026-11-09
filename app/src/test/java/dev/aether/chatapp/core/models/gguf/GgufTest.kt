@@ -118,6 +118,27 @@ class GgufTest {
     }
 
     @Test
+    fun q5kRunsOnlyAsGemmasLookupTable() {
+        // A Q4_K_S file: its layers carry Q5_K, which the engine has no kernel for.
+        val q4ks = listOf(tensor(GgufTensorType.Q4_K, 576, 1536), tensor(GgufTensorType.Q5_K, 1536, 576))
+        assertEquals(emptySet<Backend>(), GgufReader.computeBackends("qwen2", q4ks))
+        assertEquals("It uses Q5_K weights, which the engine cannot run yet.", GgufReader.unsupportedReason(q4ks))
+        // Gemma 4's per-layer embedding table is only looked up by row.
+        val gemma = listOf(
+            tensor(GgufTensorType.Q4_0, 576, 1536),
+            GgufTensor("per_layer_token_embd.weight", listOf(8960, 262144), GgufTensorType.Q5_K, 0),
+        )
+        assertEquals(setOf(Backend.CPU, Backend.GPU), GgufReader.computeBackends("gemma4", gemma))
+        assertEquals(null, GgufReader.unsupportedReason(gemma))
+    }
+
+    @Test
+    fun qwen35RunsOnTheCpuOnly() {
+        val tensors = listOf(tensor(GgufTensorType.Q4_K, 576, 1536), tensor(GgufTensorType.Q6_K, 1536, 576))
+        assertEquals(setOf(Backend.CPU), GgufReader.computeBackends("qwen35", tensors))
+    }
+
+    @Test
     fun familiesAndQuantizationLabels() {
         val qwen = "{{- '<|im_start|>system\\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\\n' }}"
         val smol = "{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}"

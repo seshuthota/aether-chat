@@ -32,6 +32,16 @@ import dev.aether.chatapp.core.data.ModelSettingsEntity
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.EngineInfo
 import dev.aether.chatapp.core.engine.EngineState
+import dev.aether.chatapp.core.models.gguf.GgufInfo
+import dev.aether.chatapp.core.models.gguf.GgufReader
+import dev.aether.chatapp.core.models.gguf.GgufTensor
+import dev.aether.chatapp.core.models.gguf.GgufTensorType
+import dev.aether.chatapp.core.models.gguf.ModelSupport
+import dev.aether.chatapp.core.models.hf.GgufVariant
+import dev.aether.chatapp.core.models.hf.HfGguf
+import dev.aether.chatapp.core.models.hf.HfModel
+import dev.aether.chatapp.core.models.hf.HfRepo
+import dev.aether.chatapp.core.models.hf.HfTreeEntry
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -183,5 +193,44 @@ class ScreenshotTest {
     @Test
     fun catalog() = shoot("catalog") {
         LibraryContent(LibraryUiState(route = LibraryRoute.Catalog, catalog = catalog, models = listOf(qwen.copy(path = "/m/qwen2.5-0.5b-instruct-q4_0.gguf"))), LibraryActions())
+    }
+
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private fun fixture(name: String) = javaClass.getResourceAsStream("/hf/variants/$name")!!.use { it.readBytes().decodeToString() }
+
+    @Test
+    fun search() = shoot("search") {
+        val results = json.decodeFromString<List<HfModel>>(fixture("search-expand.json")).take(6) +
+            HfModel("unsloth/Qwen3-8B-GGUF", downloads = 151_000, gguf = HfGguf(8_190_735_360, "qwen3", 40960, "{{ x }}"))
+        LibraryContent(LibraryUiState(route = LibraryRoute.Search, searchQuery = "qwen2.5 1.5b", searchResults = results, searchDone = true), LibraryActions())
+    }
+
+    @Test
+    fun variants() = shoot("variants") {
+        val repo = json.decodeFromString<HfRepo>(fixture("repo-expand.json"))
+        val variants = GgufVariant.fromTree(json.decodeFromString<List<HfTreeEntry>>(fixture("bartowski-qwen2.5-1.5b.tree.json")))
+        fun ready(label: String, types: List<GgufTensorType>): PreviewState.Ready {
+            val tensors = types.map { GgufTensor("blk.0.w", listOf(1536, 1536), it, 0) }
+            val backends = GgufReader.computeBackends("qwen2", tensors)
+            return PreviewState.Ready(
+                GgufInfo(
+                    "qwen2", "Qwen2.5 1.5B Instruct", 15, label, 32768, "gpt2", tensors, 1, 0, 0,
+                    ModelSupport.SUPPORTED, "Qwen2", backends, GgufReader.unsupportedReason(tensors),
+                ),
+            )
+        }
+        val key = { l: String -> variants.single { it.label == l }.key }
+        val state = LibraryUiState(
+            route = LibraryRoute.Repo(repo.id, repo.sha, repo.id, null),
+            repoInfo = repo,
+            variants = variants,
+            totalRamBytes = 12_000_000_000,
+            previews = mapOf(
+                key("Q4_K_M") to ready("Q4_K_M", listOf(GgufTensorType.Q4_K, GgufTensorType.Q6_K)),
+                key("F16") to ready("F16", listOf(GgufTensorType.F16)),
+                key("Q4_0") to ready("Q4_0", listOf(GgufTensorType.Q4_0, GgufTensorType.Q4_1)),
+            ),
+        )
+        LibraryContent(state, LibraryActions())
     }
 }

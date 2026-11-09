@@ -62,7 +62,15 @@ class MainActivity : ComponentActivity() {
 
                 if (library) {
                     BackHandler { library = false }
-                    LibraryScreen(onBack = { library = false })
+                    LibraryScreen(
+                        onBack = { library = false },
+                        onChatWith = { model ->
+                            chats.createWith(model.id) {
+                                current = it
+                                library = false
+                            }
+                        },
+                    )
                 } else {
                     ModalNavigationDrawer(
                         drawerState = drawer,

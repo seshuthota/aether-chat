@@ -3,11 +3,14 @@ package dev.aether.chatapp.core.models.hf
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -18,6 +21,28 @@ open class HfException(message: String) : IOException(message)
 /** 401/403: the model needs a license accepted on huggingface.co plus a token. */
 class HfAuthException(message: String) : HfException(message)
 
+/** What the Hub reads from a repository's GGUF (`expand[]=gguf`): enough to judge it before a download. */
+@Serializable
+data class HfGguf(
+    val total: Long? = null,
+    val architecture: String? = null,
+    @SerialName("context_length") val contextLength: Int? = null,
+    @SerialName("chat_template") val chatTemplate: String? = null,
+)
+
+@Serializable
+data class HfCardData(
+    @SerialName("base_model") val baseModel: JsonElement = JsonNull,
+) {
+    /** The model this one was converted from; a list names the first. */
+    val base: String?
+        get() = when (val b = baseModel) {
+            is JsonPrimitive -> b.contentOrNull
+            is JsonArray -> (b.firstOrNull() as? JsonPrimitive)?.contentOrNull
+            else -> null
+        }
+}
+
 @Serializable
 data class HfModel(
     val id: String,
@@ -25,6 +50,7 @@ data class HfModel(
     val likes: Long = 0,
     val gated: JsonElement = JsonNull,
     val sha: String? = null,
+    val gguf: HfGguf? = null,
 ) {
     val isGated: Boolean
         get() = gated !is JsonNull && (gated !is JsonPrimitive || gated.content != "false")
@@ -36,6 +62,10 @@ data class HfRepo(
     val sha: String,
     val gated: JsonElement = JsonNull,
     val private: Boolean = false,
+    val downloads: Long = 0,
+    val likes: Long = 0,
+    val gguf: HfGguf? = null,
+    val cardData: HfCardData? = null,
 ) {
     val isGated: Boolean
         get() = gated !is JsonNull && (gated !is JsonPrimitive || gated.content != "false")
@@ -109,12 +139,19 @@ class HuggingFaceClient(
             .addQueryParameter("sort", "downloads")
             .addQueryParameter("direction", "-1")
             .addQueryParameter("limit", limit.toString())
+            // With expand the Hub returns only the fields named.
+            .apply { listOf("downloads", "likes", "gated", "gguf").forEach { addQueryParameter("expand[]", it) } }
             .build()
         json.decodeFromString(get(url))
     }
 
     suspend fun repoInfo(repo: String): HfRepo = withContext(Dispatchers.IO) {
-        val url = repoBuilder(repo).build()
+        val url = repoBuilder(repo)
+            .apply {
+                listOf("sha", "gated", "private", "downloads", "likes", "gguf", "cardData")
+                    .forEach { addQueryParameter("expand[]", it) }
+            }
+            .build()
         json.decodeFromString(get(url))
     }
 
@@ -130,6 +167,11 @@ class HuggingFaceClient(
     suspend fun ggufFiles(repo: String, revision: String? = null): List<HfFile> = withContext(Dispatchers.IO) {
         val rev = revision ?: repoInfo(repo).sha
         HfFile.fromTree(tree(repo, rev))
+    }
+
+    /** Every GGUF variant of a repository, split ones included (shown, not offered). */
+    suspend fun variants(repo: String, revision: String): List<GgufVariant> = withContext(Dispatchers.IO) {
+        GgufVariant.fromTree(tree(repo, revision))
     }
 
     fun downloadUrl(repo: String, revision: String, path: String): HttpUrl {

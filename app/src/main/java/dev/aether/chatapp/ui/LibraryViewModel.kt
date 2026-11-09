@@ -14,7 +14,13 @@ import dev.aether.chatapp.core.models.gguf.GgufInfo
 import dev.aether.chatapp.core.models.gguf.ModelSupport
 import dev.aether.chatapp.core.models.gguf.previewGguf
 import dev.aether.chatapp.core.models.hf.HfFile
+import dev.aether.chatapp.core.models.hf.Checked
+import dev.aether.chatapp.core.models.hf.GgufVariant
 import dev.aether.chatapp.core.models.hf.HfModel
+import dev.aether.chatapp.core.models.hf.HfRepo
+import dev.aether.chatapp.core.models.hf.Quant
+import dev.aether.chatapp.core.models.hf.Recommendation
+import dev.aether.chatapp.core.models.hf.recommend
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,15 +58,32 @@ data class LibraryUiState(
     val searchQuery: String = "",
     val searchResults: List<HfModel> = emptyList(),
     val searchDone: Boolean = false,
-    val repoFiles: List<HfFile> = emptyList(),
+    /** The open repository (its Hub metadata), or null for a catalog entry. */
+    val repoInfo: HfRepo? = null,
+    val variants: List<GgufVariant> = emptyList(),
+    /** Header checks by the variant's first file path. */
     val previews: Map<String, PreviewState> = emptyMap(),
+    /** The phone's RAM, which decides what fits. */
+    val totalRamBytes: Long = 0,
     val token: String? = null,
     val busy: String? = null,
     val notice: String? = null,
     val importProgress: Pair<Long, Long?>? = null,
     val disk: DiskInfo? = null,
     val allowMobileData: Boolean = false,
-)
+) {
+    /** What the header checks decided, for the recommendation. */
+    val checked: Map<String, Checked>
+        get() = previews.mapNotNull { (key, preview) ->
+            (preview as? PreviewState.Ready)?.let { key to if (it.runs) Checked.RUNS else Checked.FAILS }
+        }.toMap()
+
+    val recommendation: Recommendation get() = recommend(variants, totalRamBytes, checked)
+}
+
+/** A checked file the engine can load and chat with. */
+val PreviewState.Ready.runs: Boolean
+    get() = info.backends.isNotEmpty() && info.support != ModelSupport.UNSUPPORTED && !info.isMultipart
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AetherChatApp
@@ -71,6 +94,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
 
     init {
+        val ram = runCatching {
+            val info = android.app.ActivityManager.MemoryInfo()
+            application.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info)
+            info.totalMem
+        }.getOrDefault(0L)
+        _state.update { it.copy(totalRamBytes = ram) }
         viewModelScope.launch {
             container.models.models.collect { rows ->
                 _state.update { it.copy(models = rows, disk = disk(rows)) }
@@ -132,76 +161,113 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _state.update {
             it.copy(
                 route = LibraryRoute.Repo(repo, revision, title, catalog),
-                repoFiles = emptyList(),
+                repoInfo = null,
+                variants = emptyList(),
                 previews = emptyMap(),
                 notice = null,
-                busy = if (catalog == null) "Loading files…" else null,
+                busy = if (catalog == null) "Loading the model's files…" else null,
             )
         }
         if (catalog != null) {
-            _state.update {
-                it.copy(repoFiles = listOf(HfFile(catalog.file, catalog.size, catalog.sha256)))
-            }
+            // Catalog files were checked when they were pinned.
+            val file = HfFile(catalog.file, catalog.size, catalog.sha256)
+            _state.update { it.copy(variants = listOf(GgufVariant(Quant.parse(catalog.file), listOf(file)))) }
             return
         }
         viewModelScope.launch {
             runCatching {
                 val info = container.hf.repoInfo(repo)
                 val rev = revision ?: info.sha
-                rev to container.hf.ggufFiles(repo, rev)
-            }.onSuccess { (rev, files) ->
+                Triple(info, rev, container.hf.variants(repo, rev))
+            }.onSuccess { (info, rev, variants) ->
                 _state.update {
-                    it.copy(route = LibraryRoute.Repo(repo, rev, title, null), repoFiles = files, busy = null)
+                    it.copy(route = LibraryRoute.Repo(repo, rev, title, null), repoInfo = info, variants = variants, busy = null)
                 }
-                files.firstOrNull()?.let(::checkFile)
+                checkRecommended()
             }.onFailure { error ->
                 _state.update { it.copy(busy = null, notice = message(error)) }
             }
         }
     }
 
-    fun checkFile(file: HfFile) {
-        val route = _state.value.route as? LibraryRoute.Repo ?: return
-        if (_state.value.previews[file.path] is PreviewState.Checking) return
-        _state.update { it.copy(previews = it.previews + (file.path to PreviewState.Checking)) }
-        viewModelScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val rev = route.revision ?: route.catalog?.revision
-                        ?: error("The repo revision is not known yet.")
-                    previewGguf(
-                        client = container.http,
-                        url = container.hf.downloadUrl(route.repo, rev, file.path),
-                        size = file.sizeBytes,
-                        token = container.tokenStore.current(),
-                    )
-                }
-            }
-            _state.update {
-                it.copy(
-                    previews = it.previews + (
-                        file.path to result.fold(
-                            onSuccess = { info -> PreviewState.Ready(info) },
-                            onFailure = { error -> PreviewState.Failed(message(error)) },
-                        )
-                        ),
-                )
-            }
+    /**
+     * Reads the headers of the variants the recommendation rests on, so the
+     * one recommended is known to run: when a check fails the choice moves on
+     * to the next variant. At most a few checks, a few MB each.
+     */
+    private suspend fun checkRecommended() {
+        repeat(4) {
+            val next = _state.value.recommendation.toCheck.firstOrNull { it.key !in _state.value.previews } ?: return
+            check(next)
         }
     }
 
-    fun download(file: HfFile) {
+    fun checkVariant(variant: GgufVariant) {
+        viewModelScope.launch { check(variant) }
+    }
+
+    private suspend fun check(variant: GgufVariant): PreviewState? {
+        val route = _state.value.route as? LibraryRoute.Repo ?: return null
+        if (_state.value.previews[variant.key] is PreviewState.Checking) return null
+        _state.update { it.copy(previews = it.previews + (variant.key to PreviewState.Checking)) }
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                val rev = route.revision ?: route.catalog?.revision ?: error("The repo revision is not known yet.")
+                previewGguf(
+                    client = container.http,
+                    url = container.hf.downloadUrl(route.repo, rev, variant.file.path),
+                    size = variant.file.sizeBytes,
+                    token = container.tokenStore.current(),
+                )
+            }
+        }
+        val preview = result.fold(
+            onSuccess = { info -> PreviewState.Ready(info) },
+            onFailure = { error -> PreviewState.Failed(message(error)) },
+        )
+        _state.update { it.copy(previews = it.previews + (variant.key to preview)) }
+        return preview
+    }
+
+    /**
+     * Downloads a variant once its header shows the engine can run it
+     * (catalog files are known to): an unchecked one is checked first.
+     */
+    fun download(variant: GgufVariant) {
         val current = _state.value
         val route = current.route as? LibraryRoute.Repo ?: return
         val rev = route.revision ?: route.catalog?.revision ?: return
-        val target = File(File(filesDir, "models"), file.fileName)
-        if (current.models.any { File(it.path).name == file.fileName }) {
-            _state.update { it.copy(notice = "${file.fileName} is already downloaded.") }
+        val file = variant.file
+        if (variant.isSplit) {
+            _state.update { it.copy(notice = "This variant is split into ${variant.files.size} files; the app loads single-file models only.") }
             return
         }
-        val sha = route.catalog?.sha256 ?: file.sha256
-        val size = route.catalog?.size ?: file.sizeBytes
+        if (current.models.any { File(it.path).name == file.fileName }) {
+            _state.update { it.copy(notice = "${file.fileName} is already on this phone.") }
+            return
+        }
         viewModelScope.launch {
+            if (route.catalog == null) {
+                val preview = _state.value.previews[variant.key] as? PreviewState.Ready
+                    ?: run {
+                        _state.update { it.copy(busy = "Checking the file…") }
+                        check(variant).also { _state.update { s -> s.copy(busy = null) } }
+                    }
+                when {
+                    preview is PreviewState.Failed -> {
+                        _state.update { it.copy(notice = "Could not check the file: ${preview.message}") }
+                        return@launch
+                    }
+                    preview is PreviewState.Ready && !preview.runs -> {
+                        _state.update { it.copy(notice = preview.info.note ?: "The engine cannot run this file.") }
+                        return@launch
+                    }
+                    preview !is PreviewState.Ready -> return@launch
+                }
+            }
+            val target = File(File(filesDir, "models"), file.fileName)
+            val sha = route.catalog?.sha256 ?: file.sha256
+            val size = route.catalog?.size ?: file.sizeBytes
             _state.update { it.copy(busy = "Starting download…") }
             runCatching {
                 container.downloads.create(
@@ -214,12 +280,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     target = target,
                 )
             }.onSuccess {
-                _state.update { state -> state.copy(busy = null, notice = "Download queued.") }
+                _state.update { state -> state.copy(busy = null, notice = "Downloading ${file.fileName}. It appears in your models when done.") }
             }.onFailure { error ->
                 _state.update { state -> state.copy(busy = null, notice = message(error)) }
             }
         }
     }
+
+    /** The model a downloaded variant became, to chat with it. */
+    fun modelFor(variant: GgufVariant): ModelEntity? =
+        _state.value.models.firstOrNull { File(it.path).name == variant.file.fileName }
 
     fun pause(id: String) {
         viewModelScope.launch { runCatching { container.downloads.pause(id) } }
@@ -290,9 +360,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun dismissNotice() {
         _state.update { it.copy(notice = null) }
     }
-
-    fun isDownloaded(file: HfFile): Boolean =
-        _state.value.models.any { File(it.path).name == file.fileName }
 
     fun activeDownloads(): List<DownloadEntity> =
         _state.value.downloads.filter { DownloadState.active(it.state) }

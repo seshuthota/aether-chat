@@ -69,6 +69,21 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Opens a new chat with [modelId], as from the library's "Chat with it". */
+    fun createWith(modelId: String, onCreated: (Long) -> Unit) {
+        val model = _state.value.models.firstOrNull { it.id == modelId } ?: return
+        if (creating) return
+        creating = true
+        viewModelScope.launch {
+            try {
+                val settings = container.conversations.settingsFor(model)
+                onCreated(container.conversations.create(model, settings.systemPrompt))
+            } finally {
+                creating = false
+            }
+        }
+    }
+
     fun delete(id: Long) {
         viewModelScope.launch {
             runCatching { container.conversations.deleteConversation(id) }
