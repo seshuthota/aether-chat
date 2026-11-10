@@ -114,7 +114,8 @@ done
 # The phone keeps the files between runs: push only what is missing or differs.
 for e in "${entries[@]}"; do
     IFS=$'\t' read -r id _ _ file _ size _ <<<"$e"
-    have=$(adb shell "stat -c %s $remote_models/$file 2>/dev/null" | tr -d '\r')
+    # stat fails while the phone has no copy yet: that means "push it".
+    have=$(adb shell "stat -c %s $remote_models/$file 2>/dev/null || true" | tr -d '\r')
     if [ "$have" != "$size" ]; then
         echo "==> push $file"
         adb push "${local_path[$id]}" "$remote_models/$file" >/dev/null
