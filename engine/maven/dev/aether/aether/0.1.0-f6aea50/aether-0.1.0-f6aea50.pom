@@ -3,6 +3,6 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.aether</groupId>
   <artifactId>aether</artifactId>
-  <version>0.1.0-0491ca8</version>
+  <version>0.1.0-f6aea50</version>
   <packaging>aar</packaging>
 </project>
