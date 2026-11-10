@@ -61,6 +61,13 @@ object DownloadState {
 
     fun active(state: String): Boolean =
         state == QUEUED || state == DOWNLOADING || state == PAUSED || state == FAILED
+
+    /**
+     * Still on its way to the phone. Not COMPLETE: a removed model keeps its
+     * finished row, and must be downloadable again.
+     */
+    fun inProgress(state: String): Boolean =
+        state == QUEUED || state == DOWNLOADING || state == PAUSED
 }
 
 fun Set<Backend>.toBits(): Int = fold(0) { bits, backend ->

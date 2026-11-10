@@ -24,6 +24,7 @@ import dev.aether.chatapp.MainActivity
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.DownloadState
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,12 +54,12 @@ class DownloadWorker(
         if (row.state == DownloadState.COMPLETE) return Result.success()
 
         dao.update(id, row.bytesDone, DownloadState.DOWNLOADING, null)
-        try {
-            setForeground(foreground(row.file, row.bytesDone, row.sizeBytes))
-        } catch (e: Exception) {
-            dao.update(id, row.bytesDone, DownloadState.FAILED, e.message)
-            return Result.failure()
-        }
+        // Android 12+ refuses a foreground service to an app in the
+        // background, as when WorkManager reruns the download after the
+        // process was killed. Download as plain background work then: if the
+        // system stops it, the stop below re-queues it and the next run
+        // resumes from the .part file.
+        runCatching { setForeground(foreground(row.file, row.bytesDone, row.sizeBytes)) }
 
         val token = container.tokenStore.current()
             ?: runCatching { container.tokenStore.load() }.getOrNull()
@@ -103,23 +104,43 @@ class DownloadWorker(
             container.models.recordDownloaded(target, row.repo, row.revision, row.file, row.sha256)
             dao.update(id, target.length(), DownloadState.COMPLETE, null)
             return Result.success()
-        } catch (e: CancellationException) {
-            withContext(NonCancellable) {
-                if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
-                    // Pause, cancel or a re-enqueue: the caller set the state.
-                    dao.updateBytes(id, bytesOnDisk(row.targetPath))
-                } else {
-                    // Wi-Fi lost, or the system stopped it: WorkManager runs
-                    // it again when its network is back.
-                    dao.update(id, bytesOnDisk(row.targetPath), DownloadState.QUEUED, null)
-                }
-            }
-            return Result.failure()
         } catch (e: Exception) {
-            dao.update(id, bytesOnDisk(row.targetPath), DownloadState.FAILED, e.message)
-            return Result.failure()
+            // Once the worker is stopped its coroutine is cancelled, so every
+            // write below runs NonCancellable or it would never happen.
+            return withContext(NonCancellable) { stopped(e, id, row.targetPath) }
         }
     }
+
+    private suspend fun stopped(e: Exception, id: String, target: String): Result {
+        val dao = (applicationContext as AetherChatApp).container.database.downloads()
+        val bytes = bytesOnDisk(target)
+        when {
+            isStopped && stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP -> {
+                // Pause, cancel or a re-enqueue: the caller set the state.
+                dao.updateBytes(id, bytes)
+            }
+            isStopped || e is CancellationException -> {
+                // Wi-Fi lost, or the system stopped it (heat, its time limit):
+                // WorkManager runs it again when it may, and the next run
+                // resumes from the .part file. Whatever the cancelled read
+                // threw belongs to the stop, not to the download.
+                dao.update(id, bytes, DownloadState.QUEUED, null)
+            }
+            e is IOException && e !is DownloadException && runAttemptCount < MAX_NETWORK_RETRIES -> {
+                // A timeout or reset: the network went away. Wait and resume.
+                dao.update(id, bytes, DownloadState.QUEUED, null)
+                return Result.retry()
+            }
+            e is IOException -> dao.update(id, bytes, DownloadState.FAILED, failure(e))
+            else -> dao.update(id, bytes, DownloadState.FAILED, e.message)
+        }
+        return Result.failure()
+    }
+
+    /** The message the library shows for a download that stopped for good. */
+    private fun failure(e: IOException): String =
+        if (e is DownloadException) e.message.orEmpty()
+        else "The connection kept dropping (${e.message ?: e.javaClass.simpleName}). Resume to try again."
 
     /** The bytes kept so far: the `.part` file until the download is complete. */
     private fun bytesOnDisk(target: String): Long =
@@ -187,6 +208,7 @@ class DownloadWorker(
 
     companion object {
         const val EXTRA_ID = "download_id"
+        const val MAX_NETWORK_RETRIES = 5
         const val ACTION_PAUSE = "dev.aether.chatapp.PAUSE_DOWNLOAD"
         const val ACTION_CANCEL = "dev.aether.chatapp.CANCEL_DOWNLOAD"
     }

@@ -5,7 +5,12 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -169,6 +174,33 @@ class DownloaderTest {
         val part = File(target().path + ".part")
         assertTrue(part.exists())
         assertTrue(part.length() < payload.size)
+        assertFalse(target().exists())
+    }
+
+    @Test
+    fun cancellingTheCoroutineEndsAReadBlockedOnAStalledServer() = runBlocking {
+        // 64 KiB, then nothing for 3 s: the read blocks, as on a socket
+        // the system cut off when it stopped the worker.
+        server.enqueue(
+            MockResponse().setBody(Buffer().write(payload)).throttleBody(64 * 1024, 3, TimeUnit.SECONDS),
+        )
+        val slow = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build()
+        val part = File(target().path + ".part")
+
+        val job = launch(Dispatchers.IO) {
+            Downloader(slow).download(
+                server.url("/model.gguf").toString(),
+                target(),
+                expectedSize = payload.size.toLong(),
+            )
+        }
+        withTimeout(5_000) { while (part.length() == 0L) delay(20) }
+        val started = System.nanoTime()
+        job.cancelAndJoin()
+
+        // Well before the server's next chunk: the read did not wait for it.
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 1_000)
+        assertTrue(part.length() in 1 until payload.size)
         assertFalse(target().exists())
     }
 

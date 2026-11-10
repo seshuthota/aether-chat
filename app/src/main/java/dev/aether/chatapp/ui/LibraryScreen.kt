@@ -754,7 +754,7 @@ private fun SupportChip(support: ModelSupport) {
 @Composable
 private fun RepoContent(state: LibraryUiState, route: LibraryRoute.Repo, actions: LibraryActions) {
     val downloaded = state.models.map { File(it.path).name }.toSet()
-    val downloading = state.downloads.filter { it.state != DownloadState.FAILED }.map { File(it.file).name }.toSet()
+    val downloading = state.downloads.filter { DownloadState.inProgress(it.state) }.map { File(it.file).name }.toSet()
     val recommendation = state.recommendation
     val checked = state.checked
     fun row(variant: GgufVariant): VariantStatus = VariantStatus(
