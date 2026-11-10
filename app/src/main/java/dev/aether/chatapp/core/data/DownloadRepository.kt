@@ -5,6 +5,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import dev.aether.chatapp.core.models.download.DownloadWorker
@@ -77,6 +78,25 @@ class DownloadRepository(
     suspend fun setAllowMobileData(value: Boolean) {
         settings.setAllowMobileData(value)
         dao.inState(DownloadState.QUEUED).forEach { enqueue(it) }
+    }
+
+    /**
+     * Restarts the downloads that should be running but are not: queued ones
+     * WorkManager holds in retry backoff, and rows left "downloading" by a
+     * worker the system stopped or killed. Called when the app comes to the
+     * foreground, where Android lets the download run again at once.
+     * Downloads still waiting for their network keep waiting for it.
+     */
+    suspend fun restartStalled() {
+        val work = WorkManager.getInstance(context)
+        val rows = dao.inState(DownloadState.QUEUED) + dao.inState(DownloadState.DOWNLOADING)
+        for (row in rows) {
+            val running = work.getWorkInfosForUniqueWorkFlow(workName(row.id)).first()
+                .any { it.state == WorkInfo.State.RUNNING }
+            if (running) continue
+            dao.update(row.id, row.bytesDone, DownloadState.QUEUED, null)
+            enqueue(row)
+        }
     }
 
     private suspend fun enqueue(row: DownloadEntity) {

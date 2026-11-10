@@ -105,6 +105,10 @@ class AetherChatApp : Application() {
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                     idleUnload?.cancel()
                     idleUnload = null
+                    // Android holds background downloads back (heat, its
+                    // foreground-service time limit); in the foreground they
+                    // may run, so start them now instead of after the backoff.
+                    scope.launch { runCatching { container.downloads.restartStalled() } }
                 }
 
                 override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
