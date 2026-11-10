@@ -86,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.data.NetworkKind
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.models.catalog.CatalogModel
 import dev.aether.chatapp.core.models.gguf.ModelSupport
@@ -364,6 +365,7 @@ private fun HomeContent(state: LibraryUiState, actions: LibraryActions, fileExis
             items(active, key = { it.id }) { download ->
                 DownloadRow(
                     download = download,
+                    waiting = waitingLabel(state.allowMobileData, state.network),
                     onPause = { actions.onPause(download.id) },
                     onResume = { actions.onResume(download.id) },
                     onCancel = { actions.onCancel(download.id) },
@@ -445,8 +447,15 @@ private fun StorageSummary(disk: DiskInfo?) {
     }
 }
 
+/** What a download that has not started yet is waiting for. */
+internal fun waitingLabel(allowMobileData: Boolean, network: NetworkKind): String = when {
+    !allowMobileData && network != NetworkKind.UNMETERED -> "Waiting for Wi-Fi · or allow mobile data below"
+    network == NetworkKind.NONE -> "Waiting for a connection"
+    else -> "Starting…"
+}
+
 @Composable
-private fun DownloadRow(download: DownloadEntity, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit) {
+private fun DownloadRow(download: DownloadEntity, waiting: String, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit) {
     Card {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -455,7 +464,7 @@ private fun DownloadRow(download: DownloadEntity, onPause: () -> Unit, onResume:
                     val failed = download.state == DownloadState.FAILED
                     Text(
                         when (download.state) {
-                            DownloadState.QUEUED -> "Waiting to start"
+                            DownloadState.QUEUED -> waiting
                             DownloadState.DOWNLOADING -> "${bytesLabel(download.bytesDone)} of ${bytesLabel(download.sizeBytes)}"
                             DownloadState.PAUSED -> "Paused at ${bytesLabel(download.bytesDone)} of ${bytesLabel(download.sizeBytes)}"
                             DownloadState.FAILED -> download.error ?: "Failed"

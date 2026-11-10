@@ -39,18 +39,24 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Opens a fresh chat: the newest conversation when it has no messages yet
-     * (so New chat does not pile up empty ones), else a new conversation with
-     * the most recently used model. Without a model nothing is created and
-     * [onCreated] is not called; the welcome screen asks for one.
+     * (so New chat does not pile up empty ones), else a new conversation, both
+     * with the newest model ([modelForNewChat]). Without a model nothing is
+     * created and [onCreated] is not called; the welcome screen asks for one.
      */
     fun create(onCreated: (Long) -> Unit) {
+        val model = modelForNewChat(_state.value.models)
         val empty = _state.value.summaries.maxByOrNull { it.updatedAt }?.takeIf { it.lastMessage == null }
         if (empty != null) {
-            onCreated(empty.id)
+            if (model != null && switchEmptyChat(empty, model)) {
+                viewModelScope.launch {
+                    container.conversations.setModel(empty.id, model)
+                    onCreated(empty.id)
+                }
+            } else {
+                onCreated(empty.id)
+            }
             return
         }
-        val model = _state.value.models.maxByOrNull { it.lastUsedAt ?: 0L }
-            ?: _state.value.models.firstOrNull()
         if (model == null) {
             _state.update { it.copy(notice = "Download a model first from the library.") }
             return
@@ -101,3 +107,17 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(notice = null) }
     }
 }
+
+/**
+ * The model a new chat starts with: the one added or used most recently, so
+ * a model just downloaded wins over the one used last.
+ */
+internal fun modelForNewChat(models: List<ModelEntity>): ModelEntity? =
+    models.maxByOrNull { maxOf(it.lastUsedAt ?: 0L, it.addedAt) }
+
+/**
+ * An empty chat that is reused takes [newest] when that model arrived or was
+ * used after the chat was last changed; a model the user picked in it stays.
+ */
+internal fun switchEmptyChat(empty: ConversationSummary, newest: ModelEntity): Boolean =
+    empty.modelId != newest.id && maxOf(newest.lastUsedAt ?: 0L, newest.addedAt) > empty.updatedAt

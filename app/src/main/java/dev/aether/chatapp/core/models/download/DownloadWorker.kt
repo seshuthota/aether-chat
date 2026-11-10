@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import dev.aether.chatapp.AetherChatApp
 import dev.aether.chatapp.MainActivity
@@ -104,14 +105,25 @@ class DownloadWorker(
             return Result.success()
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
-                dao.update(id, File(row.targetPath).length(), DownloadState.PAUSED, null)
+                if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
+                    // Pause, cancel or a re-enqueue: the caller set the state.
+                    dao.updateBytes(id, bytesOnDisk(row.targetPath))
+                } else {
+                    // Wi-Fi lost, or the system stopped it: WorkManager runs
+                    // it again when its network is back.
+                    dao.update(id, bytesOnDisk(row.targetPath), DownloadState.QUEUED, null)
+                }
             }
             return Result.failure()
         } catch (e: Exception) {
-            dao.update(id, File(row.targetPath).length(), DownloadState.FAILED, e.message)
+            dao.update(id, bytesOnDisk(row.targetPath), DownloadState.FAILED, e.message)
             return Result.failure()
         }
     }
+
+    /** The bytes kept so far: the `.part` file until the download is complete. */
+    private fun bytesOnDisk(target: String): Long =
+        maxOf(File("$target.part").length(), File(target).length())
 
     private fun foreground(file: String, done: Long, total: Long): ForegroundInfo =
         ForegroundInfo(

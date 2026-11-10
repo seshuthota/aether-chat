@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -7,15 +8,15 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// About-screen facts from the pinned engine. E5 (Aether.version) is not in
-// the AAR yet, so the build reads ENGINE.md instead (PLAN.md 5, 10.6).
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) keystorePropertiesFile.inputStream().use { load(it) }
 }
 
+// About-screen facts about the engine. E5 (Aether.version) is not in the AAR
+// yet, so the build reads ENGINE.md for the pinned engine (PLAN.md 5, 10.6).
 val engineMd = rootProject.file("engine/ENGINE.md")
-fun engineFact(label: String): String =
+fun pinnedFact(label: String): String =
     engineMd.takeIf { it.isFile }
         ?.readLines()
         ?.firstOrNull { it.startsWith("- $label:") }
@@ -23,6 +24,41 @@ fun engineFact(label: String): String =
         ?.trim()
         ?.trim('`')
         ?: "unknown"
+
+// With aether.local in local.properties the app links the engine checkout's
+// own build (its prebuilt jniLibs), not the pinned AAR, so ENGINE.md would
+// name the wrong engine: describe the checkout instead.
+val localEngine: File? = Properties()
+    .apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) } }
+    .getProperty("aether.local")
+    ?.let { rootProject.file(it) }
+
+fun git(vararg args: String): String? = localEngine?.let { dir ->
+    runCatching {
+        providers.exec { commandLine("git", "-C", dir.path, *args) }.standardOutput.asText.get().trim()
+    }.getOrNull()
+}
+
+fun engineFact(label: String): String {
+    if (localEngine == null) return pinnedFact(label)
+    return when (label) {
+        "Version" -> "local"
+        "Engine commit" -> {
+            val head = git("rev-parse", "HEAD") ?: "unknown"
+            val dirty = git("status", "--porcelain", "--untracked-files=no").orEmpty().isNotEmpty()
+            if (dirty) "$head+changes" else head
+        }
+        "Features" -> "checkout ${localEngine.name}"
+        "SHA-256" -> localEngine.resolve("android/aether/src/main/jniLibs/arm64-v8a/libaether.so")
+            .takeIf { it.isFile }
+            ?.let { file ->
+                MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                    .joinToString("") { "%02x".format(it) }
+            }
+            ?: "unknown"
+        else -> "unknown"
+    }
+}
 
 android {
     namespace = "dev.aether.chatapp"

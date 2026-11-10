@@ -9,6 +9,8 @@ import dev.aether.chatapp.AetherChatApp
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
 import dev.aether.chatapp.core.data.ModelEntity
+import dev.aether.chatapp.core.data.NetworkKind
+import dev.aether.chatapp.core.data.networkKind
 import dev.aether.chatapp.core.models.catalog.CatalogModel
 import dev.aether.chatapp.core.models.gguf.GgufInfo
 import dev.aether.chatapp.core.models.gguf.ModelSupport
@@ -87,6 +89,7 @@ data class LibraryUiState(
     val importProgress: Pair<Long, Long?>? = null,
     val disk: DiskInfo? = null,
     val allowMobileData: Boolean = false,
+    val network: NetworkKind = NetworkKind.UNMETERED,
 ) {
     /** What the header checks decided, for the recommendation. */
     val checked: Map<String, Checked>
@@ -128,6 +131,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             container.downloads.downloads.collect { rows ->
                 _state.update { it.copy(downloads = rows) }
             }
+        }
+        viewModelScope.launch {
+            networkKind(application).collect { kind -> _state.update { it.copy(network = kind) } }
         }
         viewModelScope.launch {
             container.appSettings.allowMobileData.collect { allow ->
@@ -426,7 +432,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setAllowMobileData(value: Boolean) {
-        viewModelScope.launch { runCatching { container.appSettings.setAllowMobileData(value) } }
+        viewModelScope.launch { runCatching { container.downloads.setAllowMobileData(value) } }
     }
 
     fun freeMemory() {

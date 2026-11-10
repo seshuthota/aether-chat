@@ -68,6 +68,17 @@ class DownloadRepository(
         dao.delete(id)
     }
 
+    /**
+     * Changes the mobile-data setting and re-enqueues the downloads still
+     * waiting to start, so they wait for the new network (WorkManager keeps
+     * the network constraint a request was enqueued with). Running downloads
+     * keep going on the network they have.
+     */
+    suspend fun setAllowMobileData(value: Boolean) {
+        settings.setAllowMobileData(value)
+        dao.inState(DownloadState.QUEUED).forEach { enqueue(it) }
+    }
+
     private suspend fun enqueue(row: DownloadEntity) {
         val network = if (settings.allowMobileData.first()) {
             NetworkType.CONNECTED

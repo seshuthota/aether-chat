@@ -404,7 +404,7 @@ class GgufReader(private val source: GgufSource) {
             val cpu = tensors.all { runsOnCpu(it) }
             val matrices = tensors.filter { it.dims.size >= 2 }
             val quantizedMatrices = matrices.isNotEmpty() &&
-                matrices.all { it.type in MATRIX_TYPES || (it.type == GgufTensorType.Q5_K && it.name in LOOKUP_TABLES) }
+                matrices.all { it.type in MATRIX_TYPES || (it.name in LOOKUP_TABLES && it.type in TABLE_TYPES) }
             // Qwen3.5's linear-attention layers have a CPU path only.
             val gpu = cpu && quantizedMatrices && architecture != "qwen35"
             val dsp = gpu && architecture != "gemma4"
@@ -429,15 +429,28 @@ class GgufReader(private val source: GgufSource) {
             }
         }
 
-        private fun runsOnCpu(t: GgufTensor): Boolean =
-            t.type in CPU_TYPES || (t.type == GgufTensorType.Q5_K && t.name in LOOKUP_TABLES)
-
         /**
-         * The engine reads Q5_K only for tables it looks rows up in (Gemma 4's
-         * per-layer embeddings), not for weights it multiplies: a Q5_K_M or
-         * Q4_K_S file, whose layers carry Q5_K, does not load.
+         * The engine's rules (aether-infer `model/gguf.rs`): a table it looks
+         * rows up in takes [TABLE_TYPES] (`rows`), every other tensor
+         * [CPU_TYPES] (`matrix`, `vector`). Q5_K is a table type only, so a
+         * Q5_K_M or Q4_K_S file, whose layers carry Q5_K, does not load; an F16
+         * or Q5_0 table does not either.
          */
+        private fun runsOnCpu(t: GgufTensor): Boolean =
+            if (t.name in LOOKUP_TABLES) t.type in TABLE_TYPES else t.type in CPU_TYPES
+
+        /** Gemma 4's per-layer embeddings, read a row at a time. */
         private val LOOKUP_TABLES = setOf("per_layer_token_embd.weight")
+
+        private val TABLE_TYPES = setOf(
+            GgufTensorType.F32,
+            GgufTensorType.BF16,
+            GgufTensorType.Q8_0,
+            GgufTensorType.Q4_0,
+            GgufTensorType.Q4_K,
+            GgufTensorType.Q5_K,
+            GgufTensorType.Q6_K,
+        )
 
         private val CPU_TYPES = setOf(
             GgufTensorType.F32,

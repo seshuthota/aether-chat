@@ -115,6 +115,12 @@ interface DownloadDao {
     @Query("UPDATE downloads SET bytesDone = :bytes, state = :state, error = :error WHERE id = :id")
     suspend fun update(id: String, bytes: Long, state: String, error: String?)
 
+    @Query("UPDATE downloads SET bytesDone = :bytes WHERE id = :id")
+    suspend fun updateBytes(id: String, bytes: Long)
+
+    @Query("SELECT * FROM downloads WHERE state = :state")
+    suspend fun inState(state: String): List<DownloadEntity>
+
     @Query("UPDATE downloads SET bytesDone = :bytes WHERE id = :id AND state = :state")
     suspend fun updateBytesWhenIn(id: String, bytes: Long, state: String)
 

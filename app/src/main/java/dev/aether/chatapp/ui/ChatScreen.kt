@@ -1361,8 +1361,11 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("Engine ${BuildConfig.ENGINE_VERSION} (${BuildConfig.ENGINE_FEATURES})", style = MetaText)
-                Text("Commit ${BuildConfig.ENGINE_COMMIT.take(12)}", style = MetaText)
-                Text("AAR SHA-256 ${BuildConfig.ENGINE_SHA256.take(16)}…", style = MetaText)
+                val commit = BuildConfig.ENGINE_COMMIT
+                val changes = commit.endsWith("+changes")
+                Text("Commit ${commit.removeSuffix("+changes").take(12)}${if (changes) " with uncommitted changes" else ""}", style = MetaText)
+                val what = if (BuildConfig.ENGINE_VERSION == "local") "libaether.so" else "AAR"
+                Text("$what SHA-256 ${BuildConfig.ENGINE_SHA256.take(16)}…", style = MetaText)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },

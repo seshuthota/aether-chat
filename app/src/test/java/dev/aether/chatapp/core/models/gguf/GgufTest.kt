@@ -133,6 +133,21 @@ class GgufTest {
     }
 
     @Test
+    fun gemmasLookupTableTakesTheEngineTableTypesOnly() {
+        fun gemma(table: GgufTensorType) = listOf(
+            tensor(GgufTensorType.Q4_K, 1536, 6144),
+            GgufTensor("per_layer_token_embd.weight", listOf(8960, 262144), table, 0),
+        )
+        // Q6_K: what a Gemma 4 E4B Q4_K_M stores (the engine reads it since f6aea50).
+        assertEquals(setOf(Backend.CPU, Backend.GPU), GgufReader.computeBackends("gemma4", gemma(GgufTensorType.Q6_K)))
+        // The engine's `rows` has no F16 or Q5_0 table.
+        for (type in listOf(GgufTensorType.F16, GgufTensorType.Q5_0)) {
+            assertEquals(emptySet<Backend>(), GgufReader.computeBackends("gemma4", gemma(type)))
+            assertEquals("It uses ${type.label} weights, which the engine cannot run yet.", GgufReader.unsupportedReason(gemma(type)))
+        }
+    }
+
+    @Test
     fun qwen35RunsOnTheCpuOnly() {
         val tensors = listOf(tensor(GgufTensorType.Q4_K, 576, 1536), tensor(GgufTensorType.Q6_K, 1536, 576))
         assertEquals(setOf(Backend.CPU), GgufReader.computeBackends("qwen35", tensors))
