@@ -60,6 +60,11 @@ def records(path, n_gen):
         sys.exit(f"{path}: expected <backend>-spec<mode>-p<P>-r<R>.log")
     p = int(m["p"])
     got = parse_log(path)
+    # A runner that ignores --benchmark_prefill_tokens runs its own prompt:
+    # its numbers are not for this test.
+    sizes = {int(x) for x in re.findall(r"Prefill Turn \d+: Processed (\d+) tokens", open(path, errors="replace").read())}
+    if sizes and sizes != {p}:
+        sys.exit(f"{path}: prefilled {sorted(sizes)} tokens, not {p}: the runner ignored the benchmark flags")
     base = {"model_filename": "litert", "backend": m["backend"], "spec": m["spec"], "n_threads": 0}
     out = []
     if got["prefill"]:

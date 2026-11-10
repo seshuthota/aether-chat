@@ -18,9 +18,10 @@
 #
 # Settings: GGUF, LITERTLM (paths on the phone), AETHER_BIN (in
 # /data/local/tmp/aether), LITERT (the LiteRT-LM checkout with
-# bazel-bin/runtime/engine/litert_lm_main), SPEC (LiteRT-LM speculative
+# bazel-bin/runtime/engine/litert_lm_advanced_main), SPEC (LiteRT-LM speculative
 # decoding modes, default "off on"), COOL_C (default 42: the charging phone
-# idles at 40-45 °C on the SoC), BACKENDS.
+# idles at 40-45 °C on the SoC), BACKENDS, LITERT_ONLY=1 (rerun LiteRT-LM
+# alone into an OUT that has the other two engines' results).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,7 +57,12 @@ adb get-state >/dev/null 2>&1 || { echo "no phone over adb" >&2; exit 1; }
 
 # One phone run at a time, shared with the engine's adb-run.sh.
 exec 9>/tmp/aether-phone.lock
-flock -n 9 || { echo "another phone run holds /tmp/aether-phone.lock" >&2; exit 1; }
+# LOCK_WAIT=SECONDS waits for it instead of giving up.
+if [[ -n ${LOCK_WAIT:-} ]]; then
+    flock -w "$LOCK_WAIT" 9 || { echo "the phone stayed busy for ${LOCK_WAIT} s" >&2; exit 1; }
+else
+    flock -n 9 || { echo "another phone run holds /tmp/aether-phone.lock" >&2; exit 1; }
+fi
 
 # --- The phone is idle -------------------------------------------------------
 if adb shell dumpsys media_session | grep -q 'state=PlaybackState {state=3'; then
@@ -76,7 +82,9 @@ if ! adb shell "test -f $litertlm"; then
 fi
 adb shell "test -x /data/local/tmp/aether/$aether_bin" || { echo "/data/local/tmp/aether/$aether_bin is not on the phone" >&2; exit 1; }
 
-main=$litert/bazel-bin/runtime/engine/litert_lm_main
+# litert_lm_main ignores the --benchmark_* flags (it runs its own short
+# prompt once); the advanced runner honours them.
+main=$litert/bazel-bin/runtime/engine/litert_lm_advanced_main
 [[ -x $main ]] || { echo "build LiteRT-LM first: $main is missing" >&2; exit 1; }
 adb shell mkdir -p $remote/cache
 # Push only what differs (adb push --sync compares timestamps and sizes).
@@ -124,7 +132,7 @@ litert_run() { # backend spec prompt iterations -> the tool's output
     [[ $b == cpu ]] && cpu="taskset fc"
     local threads=
     [[ $b == cpu ]] && threads="--num_cpu_threads=6"
-    adb shell "cd $remote && LD_LIBRARY_PATH=$remote $cpu ./litert_lm_main \
+    adb shell "cd $remote && LD_LIBRARY_PATH=$remote $cpu ./litert_lm_advanced_main \
         --model_path=$litertlm --backend=$b $threads --cache_dir=$remote/cache \
         --benchmark --benchmark_prefill_tokens=$p --benchmark_decode_tokens=$n_gen \
         --num_iterations=$iters --speculative_decoding=$spec --report_peak_memory_footprint 2>&1"
@@ -136,13 +144,18 @@ for b in $backends; do
         gpu) LLAMA_ARGS="-ngl 99 -dev GPUOpenCL"; AETHER_ARGS="-ngl 99" ;;
         *) echo "backend $b: cpu or gpu" >&2; exit 1 ;;
     esac
-    echo "==> $b: llama.cpp and aether $(date +%T)"
-    LLAMA_ARGS=$LLAMA_ARGS AETHER_ARGS=$AETHER_ARGS "$engine/bench/compare.sh" "$out/$b" "$gguf"
+    if [[ ${LITERT_ONLY:-0} == 1 ]]; then
+        # Rerun LiteRT-LM only, next to the GGUF results already in OUT.
+        rm -f "$out/$b"/litert-*.log "$out/$b"/warmup-*.log
+    else
+        echo "==> $b: llama.cpp and aether $(date +%T)"
+        LLAMA_ARGS=$LLAMA_ARGS AETHER_ARGS=$AETHER_ARGS "$engine/bench/compare.sh" "$out/$b" "$gguf"
+    fi
 
     echo "==> $b: LiteRT-LM $(date +%T)"
     {
         echo
-        echo "litert_lm_main: LiteRT-LM $(git -C "$litert" describe --tags 2>/dev/null), $litertlm"
+        echo "litert_lm_advanced_main: LiteRT-LM $(git -C "$litert" describe --tags 2>/dev/null), $litertlm"
         echo "litert args: --backend=$b$([[ $b == cpu ]] && echo ' --num_cpu_threads=6, taskset fc'), $reps repetitions + 1 warm-up iteration per run, speculative decoding: $spec_modes"
     } >>"$out/$b/conditions.txt"
     # Untimed: builds the weight and GPU program caches once per mode.
@@ -173,7 +186,7 @@ done
     echo "- Phone: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
     echo "- aether: \`$aether_bin\` on \`$(basename "$gguf")\`"
     echo "- llama.cpp: $(adb shell cat /data/local/tmp/llama.cpp/BUILD.txt 2>/dev/null | head -1 | tr -d '\r') on the same file"
-    echo "- LiteRT-LM: $(git -C "$litert" describe --tags 2>/dev/null) \`litert_lm_main\` on Edge Gallery's \`$(basename "$litertlm")\`"
+    echo "- LiteRT-LM: $(git -C "$litert" describe --tags 2>/dev/null) \`litert_lm_advanced_main\` on Edge Gallery's \`$(basename "$litertlm")\`"
     echo "- Args: \`$ARGS\`, $ROUNDS round(s), cooled below $COOL_C °C before every run"
     echo "- The files differ: a Q4_K_M GGUF against Google's own conversion with its own quantization, so this compares each engine with the file it is built for."
     echo
