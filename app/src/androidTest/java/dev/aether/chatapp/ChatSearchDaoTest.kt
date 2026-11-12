@@ -21,8 +21,8 @@ class ChatSearchDaoTest {
     private lateinit var db: AppDatabase
 
     @Before
-    fun setUp() = runBlocking {
-        db = Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext, AppDatabase::class.java)
+    fun setUp(): Unit = runBlocking {
+        db =Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext, AppDatabase::class.java)
             .build()
         val older = chat("Quantization notes", updatedAt = 1)
         message(older, 0, "What is Q4_K_M?")

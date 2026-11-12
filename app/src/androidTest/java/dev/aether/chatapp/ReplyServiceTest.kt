@@ -70,7 +70,7 @@ class ReplyServiceTest {
 
             events.filterIsInstance<ChatEvent.Failed>().firstOrNull()?.let { throw it.error }
             val stats = events.filterIsInstance<ChatEvent.Done>().single().stats
-            assertTrue("the reply stopped at ${stats.replyTokens} tokens", stats.replyTokens > 200)
+            assertTrue("the reply stopped at ${stats.replyTokens} tokens (${stats.finish})", stats.replyTokens > 200)
             assertTrue(stats.finish == FinishReason.LENGTH || stats.finish == FinishReason.END_OF_TURN)
             withTimeout(10_000) { while (serviceRunning()) delay(100) }
             assertFalse(serviceRunning())

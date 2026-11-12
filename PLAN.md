@@ -598,7 +598,12 @@ action (other backend, smaller context, re-download).
   inline parsing.
 - **Model settings defaults**: LFM3's family sampling and the context cap.
 
-### 11.2 On the phone (instrumented tests, `./gradlew connectedAndroidTest`)
+### 11.2 On the phone (instrumented tests, `scripts/phone-test.sh`)
+
+Not `./gradlew connectedAndroidTest`: it uninstalls the app afterwards,
+which deletes every downloaded model, chat and setting on the phone. The
+script installs with `adb install -r` and runs `am instrument`, which keeps
+them.
 
 - A tiny model pushed once (SmolLM2 135M Q4_0 is enough) to the test
   app's files directory by `scripts/phone-test.sh`.

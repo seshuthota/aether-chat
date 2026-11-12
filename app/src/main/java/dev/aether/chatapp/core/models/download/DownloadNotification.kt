@@ -28,7 +28,7 @@ object DownloadNotification {
         val builder = NotificationCompat.Builder(context, DownloadRepository.CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Downloading $file")
-            .setContentText(if (total > 0) "${mib(done)} of ${mib(total)} MB" else "Starting…")
+            .setContentText(if (total > 0) "${sizeLabel(done)} of ${sizeLabel(total)}" else "Starting…")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -75,5 +75,9 @@ object DownloadNotification {
         )
     }
 
-    private fun mib(bytes: Long) = bytes / (1024 * 1024)
+    /** Decimal units, as the Library and the catalog show sizes (see bytesLabel). */
+    internal fun sizeLabel(bytes: Long): String = when {
+        bytes >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1e9)
+        else -> String.format(java.util.Locale.US, "%.0f MB", bytes / 1e6)
+    }
 }

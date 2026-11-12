@@ -113,6 +113,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val filesDir = application.filesDir
 
     private val _state = MutableStateFlow(LibraryUiState())
+
+    /** The "Downloading …" notice and its file, cleared once that file is a model. */
+    private var downloadNotice: Pair<String, String>? = null
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
 
     init {
@@ -124,7 +127,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _state.update { it.copy(totalRamBytes = ram) }
         viewModelScope.launch {
             container.models.models.collect { rows ->
-                _state.update { it.copy(models = rows, disk = disk(rows)) }
+                val done = downloadNotice?.takeIf { (file, _) -> rows.any { File(it.path).name == file } }
+                if (done != null) downloadNotice = null
+                _state.update {
+                    it.copy(models = rows, disk = disk(rows), notice = if (done != null && it.notice == done.second) null else it.notice)
+                }
             }
         }
         viewModelScope.launch {
@@ -365,7 +372,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     target = target,
                 )
             }.onSuccess {
-                _state.update { state -> state.copy(busy = null, notice = "Downloading ${file.fileName}. It appears in your models when done.") }
+                val notice = "Downloading ${file.fileName}. It appears in your models when done."
+                downloadNotice = file.fileName to notice
+                _state.update { state -> state.copy(busy = null, notice = notice) }
             }.onFailure { error ->
                 _state.update { state -> state.copy(busy = null, notice = message(error)) }
             }

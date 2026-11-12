@@ -563,7 +563,9 @@ class ChatViewModel(
     }
 
     override fun onCleared() {
-        engine.stop()
+        // Only this chat's own reply: a reply started elsewhere (another
+        // chat, or a test driving the engine) keeps going.
+        if (chatJob?.isActive == true) engine.stop()
         chatJob?.cancel()
         super.onCleared()
     }
