@@ -67,6 +67,11 @@ with the R8 release. Record the SoC temperature before speed checks.
 - [ ] Long-press an assistant reply: Copy, Regenerate, Delete.
 - [ ] Markdown: bold, italic, bullets, numbered lists, inline code, a
       fenced code block with a working Copy button.
+- [ ] Markdown (2026-11-12 additions): ask for "a table comparing three
+      phones" — columns line up, the header is shaded, a wide table
+      scrolls sideways, in light and dark theme; a block quote has its
+      bar the full height; a nested list indents; a link opens the
+      browser; a table streams in without jumping about.
 
 ## Settings
 
