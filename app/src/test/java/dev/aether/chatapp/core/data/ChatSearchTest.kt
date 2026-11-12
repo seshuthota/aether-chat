@@ -52,4 +52,26 @@ class ChatSearchTest {
         val s = snippet("short intro then a very long matching phrase here", "a very long matching phrase", width = 10)
         assertEquals("a very long matching phrase", s.text.substring(s.match!!))
     }
+
+    @Test
+    fun excerptsShowRepliesWithoutMarkdownSyntax() {
+        val reply = """
+            ## Phones
+            | Name | Price |
+            |------|------:|
+            | Nova X | $799 |
+            | **Aura Pro** | $999 |
+
+            ***
+            > A quote
+            - See [the docs](https://example.com) and `code`, ~~old~~ new
+            ---
+        """.trimIndent()
+        assertEquals(
+            "Phones\nName · Price\nNova X · $799\nAura Pro · $999\nA quote\nSee the docs and code, old new",
+            plainText(reply),
+        )
+        val excerpt = snippet(plainText(reply), "aura", width = 30).text
+        assertTrue(excerpt, "Aura Pro · $999" in excerpt && "|" !in excerpt && "*" !in excerpt)
+    }
 }

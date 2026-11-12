@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import dev.aether.chatapp.core.data.ChatSearchHit
 import dev.aether.chatapp.core.data.Snippet
+import dev.aether.chatapp.core.data.plainText
 import dev.aether.chatapp.core.data.snippet
 import dev.aether.chatapp.core.data.ConversationSummary
 import java.util.Calendar
@@ -258,7 +259,7 @@ private fun SearchHitRow(hit: ChatSearchHit, query: String, selected: Boolean, o
         )
         hit.matchText?.let { text ->
             Text(
-                highlighted(snippet(text, query)),
+                highlighted(snippet(plainText(text), query)),
                 style = MetaText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

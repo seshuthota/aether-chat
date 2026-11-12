@@ -36,4 +36,26 @@ fun snippet(text: String, query: String, width: Int = 80): Snippet {
     return Snippet(prefix + body + suffix, from until from + q.length)
 }
 
+/**
+ * A reply's Markdown as the reader sees it, for an excerpt: no table rules,
+ * pipes, heading or quote marks, list bullets, emphasis or link targets.
+ * Table cells are joined with " · ".
+ */
+fun plainText(markdown: String): String = markdown.lineSequence()
+    .filterNot { TABLE_RULE.matches(it) || RULE.matches(it.trim()) }
+    .map { line ->
+        var l = line.trim()
+        if (l.startsWith("|")) l = l.removePrefix("|").removeSuffix("|").split('|').joinToString(" · ") { it.trim() }
+        l = l.replace(LINE_MARK, "")
+        l = l.replace(LINK, "$1").replace(EMPHASIS, "")
+        l
+    }
+    .filter { it.isNotBlank() }
+    .joinToString("\n")
+
 private val WHITESPACE = Regex("""\s+""")
+private val TABLE_RULE = Regex("""\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*""")
+private val RULE = Regex("""([-*_])(\s*\1){2,}""")
+private val LINE_MARK = Regex("""^(#{1,6}\s+|(>\s?)+|[-*+]\s+|\d+[.)]\s+)""")
+private val LINK = Regex("""\[([^\]]*)]\([^)]*\)""")
+private val EMPHASIS = Regex("""\*\*|__|~~|`""")
