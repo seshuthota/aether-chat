@@ -64,7 +64,9 @@ class AppContainer(context: Context) {
     val hf = HuggingFaceClient(http, token = { tokenStore.current() })
     val downloader = Downloader(downloadHttp)
 
-    val models = ModelRepository(appContext, database.models(), engine)
+    val models = ModelRepository(appContext, database.models(), engine) { repo, file ->
+        catalog.firstOrNull { it.repo == repo && it.file == file }?.name
+    }
     val downloads = DownloadRepository(appContext, database.downloads(), appSettings)
     val conversations = ConversationRepository(
         database.conversations(),

@@ -15,6 +15,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -25,6 +26,8 @@ class ModelRepository(
     private val context: Context,
     private val dao: ModelDao,
     private val engine: EngineHost,
+    /** The catalog's name for a file of a repo, if the catalog lists it. */
+    private val catalogName: (repo: String, file: String) -> String? = { _, _ -> null },
 ) {
     val models: Flow<List<ModelEntity>> = dao.observeAll()
 
@@ -32,12 +35,26 @@ class ModelRepository(
 
     /** Inserts .gguf files put on the phone outside the app (adb push). */
     suspend fun refresh() = withContext(Dispatchers.IO) {
+        renameFromCatalog()
         for (local in ModelScanner.scan(context.filesDir, context.getExternalFilesDir(null))) {
             if (SPLIT.containsMatchIn(local.file.name)) continue
             val existing = dao.byPath(local.file.path)
             if (existing == null || existing.sizeBytes != local.file.length()) {
                 runCatching { insertParsed(local.file, source = "local", existing = existing) }
             }
+        }
+    }
+
+    /**
+     * Gives models downloaded from the catalog its name ("SmolLM2 1.7B
+     * Instruct", which says it is an instruct model) in place of the name
+     * inside the file ("Smollm2 1.7B 8k Mix7 Ep2 v2").
+     */
+    private suspend fun renameFromCatalog() {
+        for (row in dao.observeAll().first()) {
+            val (repo, file) = hfSource(row.source) ?: continue
+            val name = catalogName(repo, file) ?: continue
+            if (name != row.name) dao.upsert(row.copy(name = name))
         }
     }
 
@@ -76,8 +93,9 @@ class ModelRepository(
             existing = existing,
         )
         requireSupported(entity)
-        dao.upsert(entity)
-        entity
+        val named = catalogName(repo, relativePath)?.let { entity.copy(name = it) } ?: entity
+        dao.upsert(named)
+        named
     }
 
     suspend fun import(uri: Uri, onProgress: (Long, Long?) -> Unit = { _, _ -> }): ModelEntity =
@@ -217,3 +235,9 @@ class ModelRepository(
         val SPLIT = Regex("""-\d{5}-of-\d{5}\.gguf$""", RegexOption.IGNORE_CASE)
     }
 }
+
+private val HF_SOURCE = Regex("""^hf:(.+?)@([^:@]+):(.+)$""")
+
+/** The repo and file in a "hf:<repo>@<revision>:<file>" source, as recordDownloaded writes it. */
+internal fun hfSource(source: String): Pair<String, String>? =
+    HF_SOURCE.matchEntire(source)?.let { it.groupValues[1] to it.groupValues[3] }
