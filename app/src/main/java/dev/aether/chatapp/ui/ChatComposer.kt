@@ -1,0 +1,267 @@
+package dev.aether.chatapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.aether.chatapp.core.chat.ChatRole
+import dev.aether.chatapp.core.engine.EngineState
+import dev.aether.chatapp.core.engine.LiveReply
+import java.util.Locale
+import androidx.compose.material3.LinearProgressIndicator
+import dev.aether.chatapp.core.chat.ChatStats
+import kotlin.math.roundToLong
+
+// --- Composer -----------------------------------------------------------------
+
+@Composable
+internal fun Composer(state: ChatUiState, engineState: EngineState, live: LiveReply?, input: String, actions: ChatActions) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+    ) {
+        state.notice?.let { notice ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(notice, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = actions.onDismissNotice) {
+                    Icon(Icons.Rounded.Close, "Dismiss", Modifier.size(18.dp))
+                }
+            }
+        }
+        if (state.showStats && state.model != null) StatsPanel(state, engineState, live)
+        val canSend = input.isNotBlank() && state.model != null
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(26.dp))
+                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                if (input.isEmpty()) {
+                    Text(
+                        if (state.model == null) "Get a model to start" else "Message ${state.model.name}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = actions.onInput,
+                    enabled = !state.streaming && state.model != null,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            val streaming = state.streaming
+            val enabled = streaming || canSend
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            streaming -> MaterialTheme.colorScheme.onSurface
+                            canSend -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                    )
+                    .clickable(enabled = enabled, onClick = if (streaming) actions.onStop else actions.onSend),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (streaming) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                    if (streaming) "Stop" else "Send",
+                    tint = when {
+                        streaming -> MaterialTheme.colorScheme.surface
+                        canSend -> MaterialTheme.colorScheme.onPrimary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+
+// --- Stats panel --------------------------------------------------------------
+
+/**
+ * The last reply's speed and size, the app's memory and how full the
+ * context is: what a phone user tunes context length and backends by.
+ */
+@Composable
+private fun StatsPanel(state: ChatUiState, engineState: EngineState, live: LiveReply?) {
+    val last = state.messages.lastOrNull { it.role == ChatRole.ASSISTANT && it.stats != null }?.stats
+    val info = when (engineState) {
+        is EngineState.Ready -> engineState.info
+        is EngineState.Generating -> engineState.info
+        else -> null
+    }
+    val capacity = info?.contextLength ?: state.settings?.contextLength ?: 0
+    val numbers = if (live != null) liveNumbers(live, state.livePromptTokens ?: 0) else last?.let(::finalNumbers)
+    val used = numbers?.let { it.promptTokens + it.outTokens } ?: 0
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            StatColumn(
+                if (live != null) "Speed · live" else "Speed",
+                numbers?.decodeTokPerS?.let { "${oneDecimal(it)} tok/s" } ?: "–",
+                listOfNotNull(
+                    numbers?.ttftMs?.let { "TTFT $it ms" },
+                    numbers?.prefillTokPerS?.let { "Prefill ${oneDecimal(it)} tok/s" },
+                ),
+                Modifier.weight(1.2f),
+            )
+            StatColumn(
+                "Tokens",
+                if (numbers != null) "${numbers.promptTokens} in / ${numbers.outTokens} out" else "–",
+                listOfNotNull(
+                    numbers?.let { "$used total" },
+                    numbers?.reusedTokens?.takeIf { it > 0 }?.let { "$it reused" },
+                ),
+                Modifier.weight(1.2f),
+            )
+            StatColumn(
+                "RAM",
+                state.ramBytes?.let(::bytesLabel) ?: "–",
+                listOfNotNull(
+                    state.ramBytes?.takeIf { state.totalRamBytes > 0 }?.let { "${(it * 100 / state.totalRamBytes)}% of ${bytesLabel(state.totalRamBytes)}" },
+                ),
+                Modifier.weight(1f),
+            )
+        }
+        if (capacity > 0) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Context", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                Text("$used / $capacity (${used * 100 / capacity}%)", style = MetaText)
+            }
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { (used.toFloat() / capacity).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+/** What the panel shows, from a finished reply or one being written. */
+internal data class PanelNumbers(
+    val promptTokens: Int,
+    val outTokens: Int,
+    val reusedTokens: Int?,
+    val decodeTokPerS: Double?,
+    val ttftMs: Long?,
+    val prefillTokPerS: Double?,
+)
+
+internal fun finalNumbers(stats: ChatStats) = PanelNumbers(
+    promptTokens = stats.reusedTokens + stats.prefillTokens,
+    outTokens = stats.decodeTokens,
+    reusedTokens = stats.reusedTokens,
+    decodeTokPerS = stats.takeIf { it.decodeTokens > 0 && it.decodeMs > 0 }?.let { it.decodeTokens * 1000.0 / it.decodeMs },
+    ttftMs = ttftMs(stats),
+    prefillTokPerS = stats.takeIf { it.prefillTokens > 0 && it.prefillMs > 0 }?.let { it.prefillTokens * 1000.0 / it.prefillMs },
+)
+
+/**
+ * While writing: speed over the tokens after the first (the first waits
+ * on the prompt), TTFT once it came. Prefill speed needs the engine's
+ * split of reused and new prompt tokens, so it waits for the end.
+ */
+internal fun liveNumbers(live: LiveReply, promptTokens: Int): PanelNumbers {
+    val first = live.firstTokenNs
+    val lastNs = live.lastTokenNs
+    val speed = if (first != null && lastNs != null && live.tokens > 1 && lastNs > first) {
+        (live.tokens - 1) * 1e9 / (lastNs - first)
+    } else {
+        null
+    }
+    return PanelNumbers(
+        promptTokens = promptTokens,
+        outTokens = live.tokens,
+        reusedTokens = null,
+        decodeTokPerS = speed,
+        ttftMs = first?.let { (it - live.startedNs) / 1_000_000 },
+        prefillTokPerS = null,
+    )
+}
+
+@Composable
+private fun StatColumn(label: String, value: String, details: List<String>, modifier: Modifier) {
+    Column(modifier.padding(end = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        details.forEach { Text(it, style = MetaText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** Time to the first token: the prompt, then one decode step. */
+private fun ttftMs(stats: ChatStats): Long {
+    val step = if (stats.decodeTokens > 0) stats.decodeMs / stats.decodeTokens else 0.0
+    return (stats.prefillMs + step).roundToLong()
+}
+
+private fun oneDecimal(value: Double): String = String.format(Locale.US, "%.1f", value)
