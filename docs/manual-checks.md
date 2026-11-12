@@ -72,6 +72,9 @@ with the R8 release. Record the SoC temperature before speed checks.
       scrolls sideways, in light and dark theme; a block quote has its
       bar the full height; a nested list indents; a link opens the
       browser; a table streams in without jumping about.
+- [ ] Menu → Share chat: the share sheet opens with the chat as Markdown;
+      paste into a notes app keeps the turns, a stopped reply says
+      "(stopped)"; the item is greyed out while a reply streams.
 
 ## Settings
 

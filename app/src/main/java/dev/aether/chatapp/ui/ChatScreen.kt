@@ -3,6 +3,7 @@ package dev.aether.chatapp.ui
 import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Eject
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -114,6 +116,7 @@ import dev.aether.chatapp.BuildConfig
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.MessageState
 import dev.aether.chatapp.core.chat.UiMessage
+import dev.aether.chatapp.core.chat.conversationAsMarkdown
 import dev.aether.chatapp.core.chat.formatStats
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.ModelSettingsEntity
@@ -138,7 +141,8 @@ fun ChatScreen(
     onNewChat: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    val app = LocalContext.current.applicationContext as AetherChatApp
+    val context = LocalContext.current
+    val app = context.applicationContext as AetherChatApp
     val factory = remember(conversationId) {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -169,6 +173,17 @@ fun ChatScreen(
         Toast.makeText(app, "Copied", Toast.LENGTH_SHORT).show()
     }
 
+    fun share() {
+        val text = conversationAsMarkdown(state.title, state.systemPrompt, state.messages)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, state.title.ifBlank { "Chat" })
+            .putExtra(Intent.EXTRA_TEXT, text)
+        // A very long chat can be over the size an intent may carry.
+        runCatching { context.startActivity(Intent.createChooser(send, "Share chat")) }
+            .onFailure { Toast.makeText(app, "This chat is too long to share as text", Toast.LENGTH_LONG).show() }
+    }
+
     ChatContent(
         state = state,
         engineState = engineState,
@@ -194,6 +209,7 @@ fun ChatScreen(
             onUnload = vm::unloadModel,
             onShowStats = vm::setShowStats,
             onAbout = { showAbout = true },
+            onShare = ::share,
             onCopy = ::copy,
             onRegenerate = vm::regenerate,
             onMessageMenu = { actionMessage = it },
@@ -288,6 +304,7 @@ data class ChatActions(
     val onUnload: () -> Unit = {},
     val onAbout: () -> Unit = {},
     val onShowStats: (Boolean) -> Unit = {},
+    val onShare: () -> Unit = {},
     val onCopy: (UiMessage) -> Unit = {},
     val onRegenerate: (Long) -> Unit = {},
     val onMessageMenu: (UiMessage) -> Unit = {},
@@ -351,6 +368,10 @@ private fun ChatTopBar(state: ChatUiState, engineState: EngineState, actions: Ch
                     MenuItem("Unload model", Icons.Outlined.Eject, idle && engineState !is EngineState.Idle) {
                         menu = false
                         actions.onUnload()
+                    }
+                    MenuItem("Share chat", Icons.Outlined.Share, idle && state.messages.isNotEmpty()) {
+                        menu = false
+                        actions.onShare()
                     }
                     MenuItem(if (state.showStats) "Hide stats" else "Show stats", Icons.Outlined.Insights, true) {
                         menu = false
