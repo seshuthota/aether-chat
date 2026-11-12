@@ -4,9 +4,17 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.aether.chatapp.AetherChatApp
+import dev.aether.chatapp.core.data.ChatSearchHit
 import dev.aether.chatapp.core.data.ConversationSummary
 import dev.aether.chatapp.core.data.ModelEntity
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -16,8 +24,13 @@ data class ChatsUiState(
     val summaries: List<ConversationSummary> = emptyList(),
     val models: List<ModelEntity> = emptyList(),
     val notice: String? = null,
+    /** The drawer's search box. */
+    val query: String = "",
+    /** Search results for [query]; null while the query is blank. */
+    val hits: List<ChatSearchHit>? = null,
 )
 
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ChatsViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as AetherChatApp).container
     private val _state = MutableStateFlow(ChatsUiState())
@@ -25,10 +38,20 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<ChatsUiState> = _state.asStateFlow()
 
     init {
+        val summaries = container.conversations.observeSummaries()
         viewModelScope.launch {
-            container.conversations.observeSummaries().collect { summaries ->
-                _state.update { it.copy(summaries = summaries) }
+            summaries.collect { list ->
+                _state.update { it.copy(summaries = list) }
             }
+        }
+        // Search again when the query settles or a chat changes (a reply
+        // lands, a chat is deleted), so the results stay current.
+        viewModelScope.launch {
+            val query = _state.map { it.query.trim() }.distinctUntilChanged()
+                .debounce { if (it.isEmpty()) 0L else 200L }
+            combine(query, summaries) { q, _ -> q }
+                .mapLatest { q -> if (q.isEmpty()) null else container.conversations.search(q) }
+                .collect { hits -> _state.update { it.copy(hits = hits) } }
         }
         viewModelScope.launch {
             container.models.models.collect { models ->
@@ -101,6 +124,10 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { container.conversations.rename(id, title) }
         }
+    }
+
+    fun setQuery(query: String) {
+        _state.update { it.copy(query = query) }
     }
 
     fun dismissNotice() {

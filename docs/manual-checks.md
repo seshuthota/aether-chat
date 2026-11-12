@@ -75,6 +75,10 @@ with the R8 release. Record the SoC temperature before speed checks.
 - [ ] Menu → Share chat: the share sheet opens with the chat as Markdown;
       paste into a notes app keeps the turns, a stopped reply says
       "(stopped)"; the item is greyed out while a reply streams.
+- [ ] Drawer search: typing filters to chats whose title or messages
+      contain the text, the match in bold; "No chats contain …" for none;
+      the clear button brings the dated list back; opening a result ends
+      the search. `ChatSearchDaoTest` covers the query itself.
 
 ## Settings
 

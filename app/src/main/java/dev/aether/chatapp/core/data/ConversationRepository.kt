@@ -19,6 +19,10 @@ class ConversationRepository(
     fun observeConversation(id: Long): Flow<ConversationEntity?> = conversations.observe(id)
     fun observeMessages(id: Long): Flow<List<MessageEntity>> = messages.observe(id)
 
+    /** Chats whose title or messages contain [query]; empty for a blank query. */
+    suspend fun search(query: String): List<ChatSearchHit> =
+        if (query.isBlank()) emptyList() else conversations.search(likePattern(query))
+
     suspend fun conversation(id: Long): ConversationEntity? = conversations.byId(id)
     suspend fun listMessages(id: Long): List<MessageEntity> = messages.list(id)
 

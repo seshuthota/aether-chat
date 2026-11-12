@@ -158,6 +158,15 @@ data class ConversationSummary(
     val lastMessage: String?,
 )
 
+/** A chat found by a search; [matchText] is the latest message that matched, null for a title match only. */
+data class ChatSearchHit(
+    val id: Long,
+    val title: String,
+    val modelName: String?,
+    val updatedAt: Long,
+    val matchText: String?,
+)
+
 @Entity(tableName = "messages", indices = [Index("conversationId")])
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -207,6 +216,27 @@ interface ConversationDao {
         """,
     )
     fun observeSummaries(): Flow<List<ConversationSummary>>
+
+    /**
+     * Chats whose title or any message matches [pattern] (a LIKE pattern
+     * with `\` as the escape, see [likePattern]), newest first, with the
+     * latest matching message. LIKE ignores case for ASCII letters only.
+     */
+    @Query(
+        """
+        SELECT c.id, c.title, c.modelName, c.updatedAt,
+               (SELECT m.content FROM messages m
+                WHERE m.conversationId = c.id AND m.content LIKE :pattern ESCAPE '\'
+                ORDER BY m.position DESC LIMIT 1) AS matchText
+        FROM conversations c
+        WHERE c.title LIKE :pattern ESCAPE '\'
+           OR EXISTS (SELECT 1 FROM messages m
+                      WHERE m.conversationId = c.id AND m.content LIKE :pattern ESCAPE '\')
+        ORDER BY c.updatedAt DESC
+        LIMIT 100
+        """,
+    )
+    suspend fun search(pattern: String): List<ChatSearchHit>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun byId(id: Long): ConversationEntity?

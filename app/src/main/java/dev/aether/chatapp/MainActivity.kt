@@ -80,12 +80,17 @@ class MainActivity : ComponentActivity() {
                                     summaries = chatsState.summaries,
                                     currentId = current,
                                     modelCount = chatsState.models.size,
+                                    query = chatsState.query,
+                                    hits = chatsState.hits,
                                     actions = DrawerActions(
                                         onNewChat = ::newChat,
                                         onOpenChat = { id ->
                                             current = id
+                                            // A chat opened from the results ends the search.
+                                            chats.setQuery("")
                                             scope.launch { drawer.close() }
                                         },
+                                        onQuery = chats::setQuery,
                                         onModels = {
                                             scope.launch { drawer.close() }
                                             library = true
