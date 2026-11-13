@@ -130,6 +130,7 @@ class ConversationRepository(
 
     companion object {
         const val MAX_CONTEXT = 4096
+        const val DEFAULT_MAX_TOKENS = 512
     }
 }
 
@@ -150,7 +151,7 @@ fun defaultModelSettings(model: ModelEntity): ModelSettingsEntity {
         systemPrompt = null,
         temperature = family.temperature,
         topP = family.topP,
-        maxTokens = 512,
+        maxTokens = ConversationRepository.DEFAULT_MAX_TOKENS,
         thinking = -1,
         lookup = 0,
         useFamilyDefaults = true,

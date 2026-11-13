@@ -126,6 +126,16 @@ class ScreenshotTest {
     }
 
     @Test
+    fun chatStatsMinimized() = shoot("chat-stats-minimized") {
+        ChatContent(
+            base.copy(messages = conversation.dropLast(2), statsMinimized = true),
+            ready,
+            "And for the second week?",
+            ChatActions(),
+        )
+    }
+
+    @Test
     fun newChat() = shoot("new-chat") {
         ChatContent(base, EngineState.Idle, "", ChatActions())
     }

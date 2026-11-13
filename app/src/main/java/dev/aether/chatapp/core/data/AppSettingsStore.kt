@@ -25,8 +25,16 @@ class AppSettingsStore(context: Context) {
         data.edit { it[SHOW_STATS] = value }
     }
 
+    /** Whether that panel is collapsed to one line. */
+    val minimizeStats: Flow<Boolean> = data.data.map { it[MINIMIZE_STATS] ?: false }
+
+    suspend fun setMinimizeStats(value: Boolean) {
+        data.edit { it[MINIMIZE_STATS] = value }
+    }
+
     private companion object {
         val ALLOW_MOBILE = booleanPreferencesKey("allow_mobile_downloads")
         val SHOW_STATS = booleanPreferencesKey("show_chat_stats")
+        val MINIMIZE_STATS = booleanPreferencesKey("minimize_chat_stats")
     }
 }

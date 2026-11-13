@@ -9,6 +9,7 @@ import dev.aether.chatapp.AetherChatApp
 import dev.aether.chatapp.core.chat.ChatMessage
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.FamilySampling
 import dev.aether.chatapp.core.chat.FamilySamplings
 import dev.aether.chatapp.core.chat.FinishReason
 import dev.aether.chatapp.core.chat.MessageState
@@ -16,6 +17,7 @@ import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.chat.conversationForEngine
 import dev.aether.chatapp.core.chat.planContext
 import dev.aether.chatapp.core.chat.replyBudget
+import dev.aether.chatapp.core.chat.replyReserve
 import dev.aether.chatapp.core.data.MessageEntity
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.ModelSettingsEntity
@@ -59,6 +61,8 @@ data class ChatUiState(
     val benchmark: List<BackendBenchmark>? = null,
     val benchmarkRunning: Boolean = false,
     val showStats: Boolean = true,
+    /** Whether the stats panel is collapsed to one line. */
+    val statsMinimized: Boolean = false,
     /** The app's memory (PSS, the mapped model's resident pages included), read when the engine settles. */
     val ramBytes: Long? = null,
     val totalRamBytes: Long = 0,
@@ -112,6 +116,11 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             container.appSettings.showStats.collect { show -> _state.update { it.copy(showStats = show) } }
+        }
+        viewModelScope.launch {
+            container.appSettings.minimizeStats.collect { minimized ->
+                _state.update { it.copy(statsMinimized = minimized) }
+            }
         }
         viewModelScope.launch {
             val total = runCatching {
@@ -227,6 +236,10 @@ class ChatViewModel(
 
     fun setShowStats(show: Boolean) {
         viewModelScope.launch { runCatching { container.appSettings.setShowStats(show) } }
+    }
+
+    fun setStatsMinimized(minimized: Boolean) {
+        viewModelScope.launch { runCatching { container.appSettings.setMinimizeStats(minimized) } }
     }
 
     private fun processPssBytes(): Long? = runCatching {
@@ -362,18 +375,20 @@ class ChatViewModel(
                     _state.update { it.copy(settings = cpuSettings) }
                 }
 
-                val sampling = modelSettings.toSampling(model)
-                val body = conversationForEngine(_state.value.messages)
                 val context = engine.contextLength() ?: modelSettings.contextLength
+                val family = FamilySamplings.of(model.architecture, model.family)
+                val sampling = modelSettings.toSampling(model, family, context)
+                val reserve = replyReserve(modelSettings.maxTokens, modelSettings.thinking, family, context)
+                val body = conversationForEngine(_state.value.messages)
                 val plan = planContext(
                     systemPrompt = _state.value.systemPrompt,
                     messages = body,
                     contextTokens = context,
-                    maxTokens = sampling.maxTokens,
+                    maxTokens = reserve,
                 ) { engine.promptLength(it) ?: 0 }
                 if (!plan.fits) {
                     val message = "The last message is too long for the model's context " +
-                        "(${plan.promptTokens} + ${sampling.maxTokens} > $context)."
+                        "(${plan.promptTokens} + $reserve > $context)."
                     conversations.finish(assistant.id, message, MessageState.ERROR, null, actualBackend.name)
                     finished = true
                     _state.update { state ->
@@ -399,7 +414,10 @@ class ChatViewModel(
 
                 var lastSave = 0L
                 _state.update { it.copy(livePromptTokens = plan.promptTokens) }
-                engine.chat(plan.messages, sampling).collect { event ->
+                // The engine needs prompt + max_tokens to fit, so a fixed
+                // budget is capped and an unlimited one takes what is left.
+                val budget = minOf(sampling.maxTokens, context - plan.promptTokens).coerceAtLeast(1)
+                engine.chat(plan.messages, sampling.copy(maxTokens = budget)).collect { event ->
                     when (event) {
                         is ChatEvent.Text -> {
                             assistantContent += event.text
@@ -426,7 +444,7 @@ class ChatViewModel(
                                 _state.update {
                                     it.copy(
                                         notice = "The model spent its whole reply budget reasoning. " +
-                                            "Raise max tokens, or turn thinking off.",
+                                            "Raise the longest reply, or turn thinking off.",
                                     )
                                 }
                             }
@@ -539,28 +557,31 @@ class ChatViewModel(
     /**
      * The engine's sampling for [model]: the family's recommended values
      * (FamilySampling.kt) unless the user set temperature and top-p, and a
-     * reply budget that leaves room for hidden reasoning.
+     * reply budget that leaves room for hidden reasoning and never exceeds
+     * the model's context. A call site with a measured prompt narrows
+     * [Sampling.maxTokens] to the room that prompt leaves.
      */
-    private fun ModelSettingsEntity.toSampling(model: ModelEntity): Sampling {
-        val family = FamilySamplings.of(model.architecture, model.family)
-        return Sampling(
-            temperature = if (useFamilyDefaults) family.temperature else temperature,
-            topP = if (useFamilyDefaults) family.topP else topP,
-            topK = family.topK,
-            minP = family.minP,
-            repeatPenalty = family.repeatPenalty,
-            repeatLastN = family.repeatLastN,
-            maxTokens = replyBudget(maxTokens, thinking, family),
-            seed = fixedSeed ?: 0L,
-            lookup = lookup,
-            hideThink = true,
-            thinking = when (thinking) {
-                -1 -> null
-                0 -> false
-                else -> true
-            },
-        )
-    }
+    private fun ModelSettingsEntity.toSampling(
+        model: ModelEntity,
+        family: FamilySampling,
+        contextTokens: Int,
+    ): Sampling = Sampling(
+        temperature = if (useFamilyDefaults) family.temperature else temperature,
+        topP = if (useFamilyDefaults) family.topP else topP,
+        topK = family.topK,
+        minP = family.minP,
+        repeatPenalty = family.repeatPenalty,
+        repeatLastN = family.repeatLastN,
+        maxTokens = replyBudget(maxTokens, thinking, family, contextTokens),
+        seed = fixedSeed ?: 0L,
+        lookup = lookup,
+        hideThink = true,
+        thinking = when (thinking) {
+            -1 -> null
+            0 -> false
+            else -> true
+        },
+    )
 
     override fun onCleared() {
         // Only this chat's own reply: a reply started elsewhere (another

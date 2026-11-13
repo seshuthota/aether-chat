@@ -25,8 +25,21 @@ class FamilySamplingTest {
         assertFalse(thinkingOn(0, lfm3))
         assertFalse(thinkingOn(-1, qwen))
         assertTrue(thinkingOn(1, qwen))
-        assertEquals(512 + THINKING_ALLOWANCE, replyBudget(512, -1, lfm3))
-        assertEquals(512, replyBudget(512, 0, lfm3))
-        assertEquals(512, replyBudget(512, -1, qwen))
+        assertEquals(512 + THINKING_ALLOWANCE, replyBudget(512, -1, lfm3, 4096))
+        assertEquals(512, replyBudget(512, 0, lfm3, 4096))
+        assertEquals(512, replyBudget(512, -1, qwen, 4096))
+    }
+
+    @Test
+    fun aFixedBudgetNeverExceedsTheContext() {
+        assertEquals(4096, replyBudget(4096, -1, FamilySamplings.LFM3, 4096))
+        assertEquals(4096, replyReserve(4096, -1, FamilySamplings.LFM3, 4096))
+    }
+
+    @Test
+    fun unlimitedTakesTheWholeContextAndReservesOnlyAMinimum() {
+        assertEquals(4096, replyBudget(UNLIMITED_MAX_TOKENS, 0, FamilySamplings.QWEN2, 4096))
+        assertEquals(MIN_REPLY_TOKENS, replyReserve(UNLIMITED_MAX_TOKENS, 0, FamilySamplings.QWEN2, 4096))
+        assertEquals(32, replyReserve(UNLIMITED_MAX_TOKENS, 0, FamilySamplings.QWEN2, 32))
     }
 }

@@ -48,6 +48,9 @@ with the R8 release. Record the SoC temperature before speed checks.
 - [ ] Send a turn, reopen from Chats after a process kill: messages and
       stats are still there.
 - [ ] Multi-turn: the reused count in the stats grows; the reply streams.
+- [ ] Stats panel above the composer: tap the header to collapse it to one
+      line (speed, tokens, context); the choice survives a restart; tap to
+      expand again.
 - [ ] Stop mid-reply: the partial reply is kept, marked stopped, and the
       next turn still works.
 - [ ] Rotate during a reply: the stream continues and the messages survive.
@@ -85,7 +88,10 @@ with the R8 release. Record the SoC temperature before speed checks.
 - [ ] Backend CPU/GPU/DSP: each loads and replies; a backend that refuses
       falls back to CPU with a notice (once a model that refuses is found).
 - [ ] Cores `2-7`; context length; system prompt; temperature/top-p;
-      max tokens; thinking (family / off / on); prompt lookup; fixed seed.
+      longest reply (a fixed value, or unlimited); thinking (family / off /
+      on); prompt lookup; fixed seed.
+- [ ] "Unlimited reply": a reply runs until the model ends it or the
+      context fills, and the fixed field is disabled while it is on.
 - [ ] LFM3 defaults to family sampling (temperature 0.1, family top-k).
 - [ ] "Measure" loads CPU/GPU/DSP and shows load time and decode tok/s;
       record them in `docs/backends.md`.
@@ -102,9 +108,11 @@ with the R8 release. Record the SoC temperature before speed checks.
 
 ## Known gaps
 
-- The foreground service for long replies is not implemented; a reply that
-  is still generating when Android kills the process is saved up to the
-  last 500 ms and marked stopped on the next open.
+- A reply still generating when Android force-stops the process is saved up
+  to the last 500 ms and marked stopped on the next open. While the app is
+  backgrounded or the screen is off, `ReplyService` keeps it running.
+- The engine has no unlimited `max_tokens`: the app sends the room the
+  prompt leaves behind, and generation still stops at the context.
 - The per-model context cap is 8192 tokens, or 4096 for a model over 2 GB
   on an 8 GB phone: a conservative size/RAM cap, not a per-layer KV
-  calculation.
+  calculation. New models default to 4096.

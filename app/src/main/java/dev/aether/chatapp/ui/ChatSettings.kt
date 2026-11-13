@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.aether.chatapp.core.chat.UNLIMITED_MAX_TOKENS
+import dev.aether.chatapp.core.data.ConversationRepository
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.ModelSettingsEntity
 import dev.aether.chatapp.core.engine.Backend
@@ -84,7 +86,15 @@ fun ChatSettingsContent(
     var prompt by remember(systemPrompt) { mutableStateOf(systemPrompt.orEmpty()) }
     var temperature by remember(settings) { mutableStateOf(settings.temperature.toString()) }
     var topP by remember(settings) { mutableStateOf(settings.topP.toString()) }
-    var maxTokens by remember(settings) { mutableStateOf(settings.maxTokens.toString()) }
+    var maxTokens by remember(settings) {
+        mutableStateOf(
+            settings.maxTokens.takeIf { it != UNLIMITED_MAX_TOKENS }?.toString()
+                ?: ConversationRepository.DEFAULT_MAX_TOKENS.toString(),
+        )
+    }
+    var unlimitedReply by remember(settings) {
+        mutableStateOf(settings.maxTokens == UNLIMITED_MAX_TOKENS)
+    }
     var thinking by remember(settings) { mutableIntStateOf(settings.thinking) }
     var lookup by remember(settings) { mutableStateOf(settings.lookup > 0) }
     var familyDefaults by remember(settings) { mutableStateOf(settings.useFamilyDefaults) }
@@ -99,7 +109,7 @@ fun ChatSettingsContent(
     val seedValue = seed.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
     val seedOk = seed.isBlank() || seedValue != null
     val valid = contextValue != null && contextValue in 128..maxContext &&
-        maxTokensValue != null && maxTokensValue in 1..contextValue &&
+        (unlimitedReply || (maxTokensValue != null && maxTokensValue in 1..contextValue)) &&
         temperatureValue != null && temperatureValue in 0f..2f &&
         topPValue != null && topPValue in 0f..1f &&
         seedOk && cores.isNotBlank()
@@ -123,7 +133,7 @@ fun ChatSettingsContent(
                                 systemPrompt = prompt.trim().takeIf { it.isNotEmpty() },
                                 temperature = temperatureValue ?: settings.temperature,
                                 topP = topPValue ?: settings.topP,
-                                maxTokens = maxTokensValue!!,
+                                maxTokens = if (unlimitedReply) UNLIMITED_MAX_TOKENS else maxTokensValue!!,
                                 thinking = thinking,
                                 lookup = if (lookup) 3 else 0,
                                 useFamilyDefaults = familyDefaults,
@@ -207,9 +217,15 @@ fun ChatSettingsContent(
                     value = maxTokens,
                     onValueChange = { maxTokens = it.filter(Char::isDigit) },
                     label = { Text("Longest reply (tokens)") },
+                    enabled = !unlimitedReply,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                SwitchRow(
+                    "Unlimited reply",
+                    "Write until the model finishes or the context fills.",
+                    unlimitedReply,
+                ) { unlimitedReply = it }
                 SwitchRow(
                     "Recommended sampling",
                     "Use the temperature and top-p the model family recommends.",
@@ -250,7 +266,7 @@ fun ChatSettingsContent(
                 )
                 if (!valid) {
                     Text(
-                        "Check the values: context 128–$maxContext, longest reply 1–$context, " +
+                        "Check the values: context 128–$maxContext, longest reply 1–$context or unlimited, " +
                             "temperature 0–2, top-p 0–1.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,

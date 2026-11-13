@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +76,9 @@ internal fun Composer(state: ChatUiState, engineState: EngineState, live: LiveRe
                 }
             }
         }
-        if (state.showStats && state.model != null) StatsPanel(state, engineState, live)
+        if (state.showStats && state.model != null) {
+            StatsPanel(state, engineState, live, onMinimize = actions.onMinimizeStats)
+        }
         val canSend = input.isNotBlank() && state.model != null
         Row(
             Modifier
@@ -143,9 +147,15 @@ internal fun Composer(state: ChatUiState, engineState: EngineState, live: LiveRe
 /**
  * The last reply's speed and size, the app's memory and how full the
  * context is: what a phone user tunes context length and backends by.
+ * Tap the header (or the chevron) to show only one summary line.
  */
 @Composable
-private fun StatsPanel(state: ChatUiState, engineState: EngineState, live: LiveReply?) {
+private fun StatsPanel(
+    state: ChatUiState,
+    engineState: EngineState,
+    live: LiveReply?,
+    onMinimize: (Boolean) -> Unit,
+) {
     val last = state.messages.lastOrNull { it.role == ChatRole.ASSISTANT && it.stats != null }?.stats
     val info = when (engineState) {
         is EngineState.Ready -> engineState.info
@@ -155,14 +165,57 @@ private fun StatsPanel(state: ChatUiState, engineState: EngineState, live: LiveR
     val capacity = info?.contextLength ?: state.settings?.contextLength ?: 0
     val numbers = if (live != null) liveNumbers(live, state.livePromptTokens ?: 0) else last?.let(::finalNumbers)
     val used = numbers?.let { it.promptTokens + it.outTokens } ?: 0
+    val minimized = state.statsMinimized
+    val summary = numbers?.let {
+        listOfNotNull(
+            it.decodeTokPerS?.let { speed -> "${oneDecimal(speed)} tok/s" },
+            "${it.promptTokens} in / ${it.outTokens} out",
+            capacity.takeIf { c -> c > 0 }?.let { c -> "$used/$c ctx" },
+        ).joinToString(" · ")
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = if (minimized) 4.dp else 8.dp),
     ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = if (minimized) "Expand stats" else "Minimize stats") {
+                    onMinimize(!minimized)
+                }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (minimized && live != null) "Stats · live" else "Stats",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (minimized) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    summary ?: "–",
+                    style = MetaText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Icon(
+                if (minimized) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (minimized) return@Column
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
             StatColumn(
                 if (live != null) "Speed · live" else "Speed",

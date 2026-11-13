@@ -85,12 +85,8 @@ class ChatTemplateDeviceTest {
             // app's 2-7 pinning is refused; EngineHostTest pins core 0 too.
             host.load(LocalModel(f, f.nameWithoutExtension), Backend.CPU, LoadOpts(cores = "0")).getOrThrow()
             val thinkingSetting = when (thinking) { null -> -1; true -> 1; false -> 0 }
-            val sampling = Sampling(
-                temperature = family.temperature, topP = family.topP, topK = family.topK,
-                minP = family.minP, repeatPenalty = family.repeatPenalty,
-                repeatLastN = family.repeatLastN, seed = 1, thinking = thinking,
-                maxTokens = replyBudget(maxTokens, thinkingSetting, family),
-            )
+            val contextTokens = host.contextLength() ?: 4096
+            val sampler = replyBudget(maxTokens, thinkingSetting, family, contextTokens)
             val messages = mutableListOf<ChatMessage>()
             val out = mutableListOf<Turn>()
             for (t in turns) {
@@ -98,6 +94,13 @@ class ChatTemplateDeviceTest {
                 // As ChatViewModel starts every turn (clears a Stop pressed
                 // after the last reply ended).
                 host.resetStop()
+                val sampling = Sampling(
+                    temperature = family.temperature, topP = family.topP, topK = family.topK,
+                    minP = family.minP, repeatPenalty = family.repeatPenalty,
+                    repeatLastN = family.repeatLastN, seed = 1, thinking = thinking,
+                    maxTokens = minOf(sampler, contextTokens - (host.promptLength(messages) ?: 0))
+                        .coerceAtLeast(1),
+                )
                 val events = withTimeout(600_000) { host.chat(messages, sampling).toList() }
                 events.filterIsInstance<ChatEvent.Failed>().firstOrNull()?.let { throw it.error }
                 val text = events.filterIsInstance<ChatEvent.Text>().joinToString("") { it.text }.trim()

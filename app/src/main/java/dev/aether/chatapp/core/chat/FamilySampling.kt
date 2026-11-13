@@ -56,10 +56,39 @@ object FamilySamplings {
  */
 const val THINKING_ALLOWANCE = 1024
 
+/**
+ * A settings value of [UNLIMITED_MAX_TOKENS] means the reply runs until the
+ * model ends it or the context fills. The engine has no unlimited value of its
+ * own (max_tokens must be at least one and prompt + max_tokens must fit), so
+ * the app sends the room the prompt leaves.
+ */
+const val UNLIMITED_MAX_TOKENS = 0
+
+/** Room planning keeps for a reply when the budget is unlimited. */
+const val MIN_REPLY_TOKENS = 64
+
 /** Whether a reply reasons first: thinking on, or left to a family that does by default. */
 fun thinkingOn(thinking: Int, family: FamilySampling): Boolean =
     thinking == 1 || (thinking == -1 && family.thinksByDefault)
 
-/** The reply budget: max tokens, plus [THINKING_ALLOWANCE] when the model reasons first. */
-fun replyBudget(maxTokens: Int, thinking: Int, family: FamilySampling): Int =
-    if (thinkingOn(thinking, family)) maxTokens + THINKING_ALLOWANCE else maxTokens
+/**
+ * The reply budget a fixed setting asks for: max tokens, plus
+ * [THINKING_ALLOWANCE] when the model reasons first, capped to [contextTokens]
+ * so the engine's prompt + max_tokens check can pass. Unlimited takes the
+ * whole context; planning narrows it to the room the prompt leaves.
+ */
+fun replyBudget(maxTokens: Int, thinking: Int, family: FamilySampling, contextTokens: Int): Int =
+    if (maxTokens == UNLIMITED_MAX_TOKENS) {
+        contextTokens
+    } else {
+        val wanted = if (thinkingOn(thinking, family)) maxTokens + THINKING_ALLOWANCE else maxTokens
+        minOf(wanted, contextTokens)
+    }
+
+/** What context planning keeps free before the prompt is measured. */
+fun replyReserve(maxTokens: Int, thinking: Int, family: FamilySampling, contextTokens: Int): Int =
+    if (maxTokens == UNLIMITED_MAX_TOKENS) {
+        minOf(MIN_REPLY_TOKENS, contextTokens)
+    } else {
+        replyBudget(maxTokens, thinking, family, contextTokens)
+    }
