@@ -46,6 +46,23 @@ class ModelRepository(
     }
 
     /**
+     * Recomputes each model's backend set from its header after
+     * [BACKENDS_RULE_VERSION] changes. Cheap (the header only), and it keeps
+     * names, settings and the load-time fallbacks, except that a backend
+     * recorded as refused under an older rule may become selectable again.
+     */
+    suspend fun reparseBackends() = withContext(Dispatchers.IO) {
+        for (row in dao.observeAll().first()) {
+            val file = File(row.path)
+            if (!file.isFile) continue
+            runCatching {
+                val bits = GgufReader.parse(file).backends.toBits()
+                if (bits != row.backends) dao.upsert(row.copy(backends = bits))
+            }
+        }
+    }
+
+    /**
      * Gives models downloaded from the catalog its name ("SmolLM2 1.7B
      * Instruct", which says it is an instruct model) in place of the name
      * inside the file ("Smollm2 1.7B 8k Mix7 Ep2 v2").
@@ -231,8 +248,16 @@ class ModelRepository(
 
     private fun mib(bytes: Long) = bytes / (1024 * 1024)
 
-    private companion object {
-        val SPLIT = Regex("""-\d{5}-of-\d{5}\.gguf$""", RegexOption.IGNORE_CASE)
+    companion object {
+        private val SPLIT = Regex("""-\d{5}-of-\d{5}\.gguf$""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Bump when [GgufReader.computeBackends] changes: app start then
+         * re-reads the stored models' headers and rewrites their backend sets.
+         * 2: Gemma 4's per-layer matrices no longer keep GPU/DSP off, and its
+         * DSP path is available.
+         */
+        const val BACKENDS_RULE_VERSION = 2
     }
 }
 

@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -78,7 +79,13 @@ class AppContainer(context: Context) {
 
     init {
         scope.launch { tokenStore.load() }
-        scope.launch { models.refresh() }
+        scope.launch {
+            if (appSettings.backendsRules.first() < ModelRepository.BACKENDS_RULE_VERSION) {
+                models.reparseBackends()
+                appSettings.setBackendsRules(ModelRepository.BACKENDS_RULE_VERSION)
+            }
+            models.refresh()
+        }
     }
 }
 

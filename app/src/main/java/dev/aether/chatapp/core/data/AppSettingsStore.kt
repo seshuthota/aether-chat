@@ -3,6 +3,7 @@ package dev.aether.chatapp.core.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -32,9 +33,17 @@ class AppSettingsStore(context: Context) {
         data.edit { it[MINIMIZE_STATS] = value }
     }
 
+    /** The backend rules the stored model rows were computed with (ModelRepository.BACKENDS_RULE_VERSION). */
+    val backendsRules: Flow<Int> = data.data.map { it[BACKENDS_RULES] ?: 0 }
+
+    suspend fun setBackendsRules(value: Int) {
+        data.edit { it[BACKENDS_RULES] = value }
+    }
+
     private companion object {
         val ALLOW_MOBILE = booleanPreferencesKey("allow_mobile_downloads")
         val SHOW_STATS = booleanPreferencesKey("show_chat_stats")
         val MINIMIZE_STATS = booleanPreferencesKey("minimize_chat_stats")
+        val BACKENDS_RULES = intPreferencesKey("model_backends_rules")
     }
 }

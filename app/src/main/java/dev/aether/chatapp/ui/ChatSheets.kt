@@ -181,6 +181,21 @@ fun ModelSheetContent(
                     ) { Text(entry.label) }
                 }
             }
+            if (available.isEmpty()) {
+                Text(
+                    "The engine cannot run this file's weight formats.",
+                    style = MetaText,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else if (Backend.GPU !in available) {
+                Text(
+                    "GPU and DSP are off for this file: they need matrices in " +
+                        "Q4_0, Q5_0, Q8_0, Q4_K or Q6_K, and this one has others.",
+                    style = MetaText,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Text(
                 "CPU is the fastest for most models on this phone. Measure backends in the ⋮ menu to compare.",
                 style = MetaText,

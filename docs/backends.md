@@ -45,7 +45,8 @@ llama.cpp `d00685831`, in the README). The rest is pending a phone session.
 - CPU cores default `2-7` (the engine's tuned set on the Snapdragon 8
   Elite); the setting is per model.
 - GPU with a CPU copy for the prompt (`cores` non-empty) doubles memory;
-  Gemma 4 and LFM3 refuse that mode.
+  Gemma 4 and LFM3 have no CPU prompt and run it on the GPU (the engine
+  falls back, `aether_prompt_on_cpu` is 0).
 - DSP needs the `hexagon` AAR. The pinned AAR has it. The phone loaded
   Q5_0 and Q8_0 files on the DSP even though the engine docs describe
   `--pure` Q4_0 / Q4_K_M; the header chips are permissive and the actual

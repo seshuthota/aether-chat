@@ -395,24 +395,34 @@ class GgufReader(private val source: GgufSource) {
 
         /**
          * The backends able to load this tensor set. GPU and DSP need every
-         * matrix quantized (Q4_0/Q5_0/Q8_0/Q4_K/Q6_K); the DSP has no Gemma 4
-         * path. A load can still refuse a file; the library records what
-         * actually loaded (PLAN.md 8).
+         * matrix in a format they read, with three engine-side exceptions:
+         * Gemma 4's per-layer table is read by row, its per-layer projection
+         * stays on the CPU, and its per-layer F32 matrices are converted to
+         * Q8_0 before upload (`ple_to_q8_0`). A load can still refuse a file;
+         * the library records what actually loaded (PLAN.md 8).
          */
         fun computeBackends(architecture: String, tensors: List<GgufTensor>): Set<Backend> {
             if (tensors.isEmpty()) return emptySet()
             val cpu = tensors.all { runsOnCpu(it) }
             val matrices = tensors.filter { it.dims.size >= 2 }
-            val quantizedMatrices = matrices.isNotEmpty() &&
-                matrices.all { it.type in MATRIX_TYPES || (it.name in LOOKUP_TABLES && it.type in TABLE_TYPES) }
+            val quantizedMatrices = matrices.isNotEmpty() && matrices.all { fitsDevice(it) }
             // Qwen3.5's linear-attention layers have a CPU path only.
             val gpu = cpu && quantizedMatrices && architecture != "qwen35"
-            val dsp = gpu && architecture != "gemma4"
             return buildSet {
                 if (cpu) add(Backend.CPU)
-                if (gpu) add(Backend.GPU)
-                if (dsp) add(Backend.DSP)
+                if (gpu) {
+                    add(Backend.GPU)
+                    add(Backend.DSP)
+                }
             }
+        }
+
+        /** Whether a matrix fits the GPU and DSP paths as stored, or is converted on load. */
+        private fun fitsDevice(t: GgufTensor): Boolean = when {
+            t.name in LOOKUP_TABLES -> t.type in TABLE_TYPES
+            t.name in DEVICE_CPU_MATRICES -> true
+            PLE_MATRICES.matches(t.name) -> t.type == GgufTensorType.F32 || t.type in MATRIX_TYPES
+            else -> t.type in MATRIX_TYPES
         }
 
         /**
@@ -441,6 +451,18 @@ class GgufReader(private val source: GgufSource) {
 
         /** Gemma 4's per-layer embeddings, read a row at a time. */
         private val LOOKUP_TABLES = setOf("per_layer_token_embd.weight")
+
+        /**
+         * Gemma 4's per-layer projection: the device paths use it on the CPU
+         * (`ple_inputs`), so its format never reaches a shader.
+         */
+        private val DEVICE_CPU_MATRICES = setOf("per_layer_model_proj.weight")
+
+        /**
+         * Gemma 4's per-layer blocks. `Weights::ple_to_q8_0` turns their F32
+         * matrices into Q8_0 before the GPU or DSP uploads them.
+         */
+        private val PLE_MATRICES = Regex("""blk\.\d+\.(inp_gate|proj)\.weight""")
 
         private val TABLE_TYPES = setOf(
             GgufTensorType.F32,

@@ -100,7 +100,23 @@ class GgufTest {
             GgufReader.computeBackends("qwen2", tensors),
         )
         assertEquals(
-            setOf(Backend.CPU, Backend.GPU),
+            setOf(Backend.CPU, Backend.GPU, Backend.DSP),
+            GgufReader.computeBackends("gemma4", tensors),
+        )
+    }
+
+    @Test
+    fun gemmasPerLayerMatricesStillReachTheDevicePaths() {
+        // A Q4_K_M Gemma 4: the per-layer projection is BF16 and computed on
+        // the CPU; the per-layer F32 matrices are converted to Q8_0 on load.
+        val tensors = listOf(
+            tensor(GgufTensorType.Q4_K, 1536, 6144),
+            GgufTensor("per_layer_model_proj.weight", listOf(1536, 256), GgufTensorType.BF16, 0),
+            GgufTensor("blk.0.inp_gate.weight", listOf(1536, 256), GgufTensorType.F32, 0),
+            GgufTensor("blk.0.proj.weight", listOf(256, 1536), GgufTensorType.F32, 0),
+        )
+        assertEquals(
+            setOf(Backend.CPU, Backend.GPU, Backend.DSP),
             GgufReader.computeBackends("gemma4", tensors),
         )
     }
@@ -128,7 +144,7 @@ class GgufTest {
             tensor(GgufTensorType.Q4_0, 576, 1536),
             GgufTensor("per_layer_token_embd.weight", listOf(8960, 262144), GgufTensorType.Q5_K, 0),
         )
-        assertEquals(setOf(Backend.CPU, Backend.GPU), GgufReader.computeBackends("gemma4", gemma))
+        assertEquals(setOf(Backend.CPU, Backend.GPU, Backend.DSP), GgufReader.computeBackends("gemma4", gemma))
         assertEquals(null, GgufReader.unsupportedReason(gemma))
     }
 
@@ -139,7 +155,10 @@ class GgufTest {
             GgufTensor("per_layer_token_embd.weight", listOf(8960, 262144), table, 0),
         )
         // Q6_K: what a Gemma 4 E4B Q4_K_M stores (the engine reads it since f6aea50).
-        assertEquals(setOf(Backend.CPU, Backend.GPU), GgufReader.computeBackends("gemma4", gemma(GgufTensorType.Q6_K)))
+        assertEquals(
+            setOf(Backend.CPU, Backend.GPU, Backend.DSP),
+            GgufReader.computeBackends("gemma4", gemma(GgufTensorType.Q6_K)),
+        )
         // The engine's `rows` has no F16 or Q5_0 table.
         for (type in listOf(GgufTensorType.F16, GgufTensorType.Q5_0)) {
             assertEquals(emptySet<Backend>(), GgufReader.computeBackends("gemma4", gemma(type)))

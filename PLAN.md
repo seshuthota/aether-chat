@@ -105,8 +105,8 @@ native methods. The AAR is about 800 KB.
 | Backend | Models | Notes |
 | --- | --- | --- |
 | CPU | every supported family and format (f32, f16, bf16, Q8_0, Q4_0, Q5_0, Q4_K, Q6_K) | Any number of sessions; the GGUF is memory-mapped |
-| GPU | quantized GGUF whose matrices are Q4_0, Q5_0, Q8_0, Q4_K or Q6_K, including LFM3 and Gemma 4 | One session at a time. "Prompt on the CPU" is not available for Gemma 4 or LFM3 |
-| DSP | `--pure` Q4_0 or Q4_K_M (matrices in Q4_0, Q5_0, Q8_0, Q4_K, Q6_K), including LFM3 | One session at a time; needs an AAR built with the `hexagon` feature |
+| GPU | quantized GGUF whose matrices are Q4_0, Q5_0, Q8_0, Q4_K or Q6_K, including LFM3 and Gemma 4 (Gemma 4's per-layer F32 matrices are converted to Q8_0 first) | One session at a time. Gemma 4 and LFM3 have no CPU prompt: the prompt runs on the GPU |
+| DSP | `--pure` Q4_0 or Q4_K_M (matrices in Q4_0, Q5_0, Q8_0, Q4_K, Q6_K), including LFM3 and Gemma 4 | One session at a time; needs an AAR built with the `hexagon` feature |
 
 A backend that cannot take a model fails at load with an error, which the
 app turns into a fallback (section 8).
@@ -452,8 +452,8 @@ for remote files.
   (`Runtime.availableProcessors()`); flagged as an open question, since
   the engine is tuned for one phone.
 - **GPU with the prompt on the CPU:** an advanced toggle ("faster first
-  token, twice the memory"); off for LFM3 and Gemma 4, which the engine
-  refuses.
+  token, twice the memory"). Gemma 4 and LFM3 have no CPU prompt; the
+  engine runs their prompt on the GPU instead of refusing the load.
 - **DSP:** `openDsp(path, filesDir.path, maxSeq)`. On a pinned AAR without
   `hexagon`, the first attempt's error marks DSP unavailable for the app.
 - **Fallback:** a load that fails on GPU or DSP shows the engine's message
