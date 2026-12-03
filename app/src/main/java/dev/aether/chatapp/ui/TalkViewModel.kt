@@ -14,7 +14,9 @@ import dev.aether.chatapp.core.duplex.LiveTalk
 import dev.aether.chatapp.core.duplex.RouteState
 import dev.aether.chatapp.core.duplex.TalkEnd
 import dev.aether.chatapp.core.duplex.TalkOptions
+import dev.aether.chatapp.core.duplex.HeardLine
 import dev.aether.chatapp.core.duplex.TalkRecorder
+import dev.aether.chatapp.core.duplex.UserTranscriber
 import dev.aether.chatapp.core.duplex.TalkState
 import dev.aether.chatapp.core.duplex.TalkStats
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +42,8 @@ data class TalkSettings(
     val record: Boolean = false,
     val adbFolder: Boolean = false,
     val bluetooth: Boolean = false,
+    /** Android's on-device recognizer writes down what the user says. */
+    val transcribe: Boolean = true,
 )
 
 /** A past talk opened from the history. */
@@ -62,6 +66,12 @@ data class TalkUiState(
     val history: List<TalkSummary> = emptyList(),
     val opened: OpenedTalk? = null,
     val now: Long = 0,
+    /** What the user said in the current or last talk (not kept in the history). */
+    val heard: List<HeardLine> = emptyList(),
+    /** Why the transcript is missing, when it is. */
+    val heardProblem: String? = null,
+    /** Whether this phone has the on-device recognizer. */
+    val canTranscribe: Boolean = true,
 ) {
     /** A talk in progress (or loading) owns the screen whatever the files say. */
     val active: Boolean
@@ -90,8 +100,20 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
 
     private val hotWindow = HotWindow()
 
+    /** The user's side of the talk in progress; stopped when the talk ends. */
+    private val transcriber = UserTranscriber(app)
+
     init {
-        viewModelScope.launch { host.state.collect { s -> _state.update { it.copy(talk = s) } } }
+        _state.update { it.copy(canTranscribe = UserTranscriber.available(app)) }
+        viewModelScope.launch {
+            host.state.collect { s ->
+                _state.update { it.copy(talk = s) }
+                if (s !is TalkState.Talking && s !is TalkState.Opening) stopTranscript()
+            }
+        }
+        viewModelScope.launch { transcriber.lines.collect { l -> _state.update { it.copy(heard = l) } } }
+        viewModelScope.launch { transcriber.problem.collect { p -> _state.update { it.copy(heardProblem = p) } } }
+        viewModelScope.launch { settingsStore.talkTranscribe.collect { v -> _state.update { it.copy(settings = it.settings.copy(transcribe = v)) } } }
         viewModelScope.launch {
             host.live.collect { live ->
                 val hot = hotWindow.add(System.currentTimeMillis(), live.stats)
@@ -179,6 +201,8 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
     fun setBackchannels(value: Boolean) = viewModelScope.launch { settingsStore.setTalkBackchannels(value) }
     fun setRecord(value: Boolean) = viewModelScope.launch { settingsStore.setTalkRecord(value) }
 
+    fun setTranscribe(value: Boolean) = viewModelScope.launch { settingsStore.setTalkTranscribe(value) }
+
     fun setBluetooth(value: Boolean) = viewModelScope.launch { settingsStore.setTalkBluetooth(value) }
 
     fun setAdbFolder(value: Boolean) = viewModelScope.launch {
@@ -199,7 +223,13 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
             if (host.open(options).isFailure) return@launch
             val route = withContext(Dispatchers.Default) { container.audioRoute.routeFor(headset) }
             hotWindow.clear()
-            host.start(route, recorder = if (s.record) TalkRecorder(s.context) else null)
+            _state.update { it.copy(heard = emptyList(), heardProblem = null) }
+            val started = host.start(route, recorder = if (s.record) TalkRecorder(s.context) else null)
+            val talking = host.state.value as? TalkState.Talking
+            if (started.isSuccess && talking != null && s.transcribe) {
+                host.inputTap = transcriber::feed
+                transcriber.start(talking.startedAtMs)
+            }
         }
     }
 
@@ -230,7 +260,13 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
     /** The recording's file, for sharing. */
     suspend fun audioOf(id: Long): String? = container.talkHistory.talk(id)?.audioPath
 
+    private fun stopTranscript() {
+        host.inputTap = null
+        transcriber.stop()
+    }
+
     override fun onCleared() {
+        stopTranscript()
         // talkScope is left alone: an open in flight finishes and the host owns the talk.
         super.onCleared()
     }

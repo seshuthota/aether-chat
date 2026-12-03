@@ -86,6 +86,13 @@ class AppSettingsStore(context: Context) {
         data.edit { it[TALK_BLUETOOTH] = value }
     }
 
+    /** Talk: Android's on-device recognizer writes down what the user says (on by default). */
+    val talkTranscribe: Flow<Boolean> = data.data.map { it[TALK_TRANSCRIBE] ?: true }
+
+    suspend fun setTalkTranscribe(value: Boolean) {
+        data.edit { it[TALK_TRANSCRIBE] = value }
+    }
+
     /** Talk's context (decision 3): 4096 (about 2.5 minutes of talk) by default; 8192 is offered with a warning. */
     val talkContext: Flow<Int> = data.data.map { it[TALK_CONTEXT] ?: 4096 }
 
@@ -117,6 +124,7 @@ class AppSettingsStore(context: Context) {
         val DUPLEX_LICENSE = longPreferencesKey("duplex_license_accepted_at")
         val TALK_ADB_FOLDER = booleanPreferencesKey("talk_adb_folder")
         val TALK_BLUETOOTH = booleanPreferencesKey("talk_bluetooth")
+        val TALK_TRANSCRIBE = booleanPreferencesKey("talk_transcribe")
         val TALK_CONTEXT = intPreferencesKey("talk_context")
         val TALK_BACKCHANNELS = booleanPreferencesKey("talk_backchannels")
         val TALK_RECORD = booleanPreferencesKey("talk_record")

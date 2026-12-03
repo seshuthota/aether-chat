@@ -93,6 +93,9 @@ import dev.aether.chatapp.core.duplex.RouteState
 import dev.aether.chatapp.core.duplex.TalkEnd
 import dev.aether.chatapp.core.duplex.TalkState
 import dev.aether.chatapp.core.duplex.TalkTurn
+import androidx.compose.ui.text.font.FontStyle
+import dev.aether.chatapp.core.duplex.TalkStats
+import dev.aether.chatapp.core.duplex.HeardLine
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -113,6 +116,7 @@ data class TalkActions(
     val onRecord: (Boolean) -> Unit = {},
     val onAdbFolder: (Boolean) -> Unit = {},
     val onBluetooth: (Boolean) -> Unit = {},
+    val onTranscribe: (Boolean) -> Unit = {},
     val onOpenTalk: (TalkSummary) -> Unit = {},
     val onCloseTalk: () -> Unit = {},
     val onDeleteTalk: (Long) -> Unit = {},
@@ -175,6 +179,7 @@ fun TalkScreen(vm: TalkViewModel = viewModel(), onBack: () -> Unit) {
             onRecord = { vm.setRecord(it) },
             onAdbFolder = { vm.setAdbFolder(it) },
             onBluetooth = { vm.setBluetooth(it) },
+            onTranscribe = { vm.setTranscribe(it) },
             onOpenTalk = vm::openTalk,
             onCloseTalk = vm::closeTalk,
             onDeleteTalk = vm::deleteTalk,
@@ -357,7 +362,7 @@ private fun TalkMain(state: TalkUiState, actions: TalkActions) {
                 Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
                     Text(talk.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
                 }
-            } else if (turns.isEmpty()) {
+            } else if (turns.isEmpty() && state.heard.isEmpty()) {
                 Text(
                     when (talk) {
                         is TalkState.Talking -> "Talk whenever you like. The model answers when you finish, and murmurs while you speak."
@@ -370,8 +375,12 @@ private fun TalkMain(state: TalkUiState, actions: TalkActions) {
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                 )
             } else {
-                Captions(turns)
+                Captions(turns, state.heard)
             }
+        }
+        if (talk is TalkState.Talking) {
+            state.heardProblem?.let { Notice(Icons.Outlined.WarningAmber, it) }
+            TalkMetrics(talkMetrics(state.live.stats, state.live.textTokens, state.live.turns, state.live.positions, state.live.contextLength, state.now - talk.startedAtMs))
         }
         BottomBar(state, actions)
     }
@@ -429,14 +438,84 @@ private fun LevelRing(level: Float, active: Boolean, speaking: Boolean) {
     }
 }
 
+/** The model's turns and what the user said ([heard]), in the order they happened. */
 @Composable
-private fun Captions(turns: List<TalkTurn>) {
+private fun Captions(turns: List<TalkTurn>, heard: List<HeardLine> = emptyList()) {
+    val rows: List<Any> = remember(turns, heard) {
+        (turns.map { (it.startSeconds * 1000).toLong() to it } + heard.map { it.atMs to it }).sortedBy { it.first }.map { it.second }
+    }
     val list = rememberLazyListState()
-    LaunchedEffect(turns.size, turns.lastOrNull()?.text) {
-        if (turns.isNotEmpty()) list.animateScrollToItem(turns.size - 1)
+    LaunchedEffect(rows.size, turns.lastOrNull()?.text, heard.lastOrNull()?.text) {
+        if (rows.isNotEmpty()) list.animateScrollToItem(rows.size - 1)
     }
     LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
-        items(turns, key = { it.index }) { turn -> TurnRow(turn.startSeconds, turn.backchannel, turn.text, turn.open) }
+        items(rows, key = { r -> if (r is HeardLine) "you-${r.id}" else "model-${(r as TalkTurn).index}" }) { r ->
+            when (r) {
+                is HeardLine -> HeardRow(r)
+                is TalkTurn -> TurnRow(r.startSeconds, r.backchannel, r.text, r.open)
+            }
+        }
+    }
+}
+
+/** A line the user said, on the right, as the recognizer heard it. */
+@Composable
+private fun HeardRow(line: HeardLine) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.End) {
+        Text("You · %.1f s".format(line.atMs / 1000.0), style = MetaText)
+        Text(
+            line.text,
+            style = MaterialTheme.typography.bodyLarge,
+            fontStyle = if (line.final) FontStyle.Normal else FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (line.final) 1f else 0.7f),
+            modifier = Modifier.padding(top = 2.dp, start = 48.dp).clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+    }
+}
+
+/** The numbers under a talk: whether the engine keeps up, and how fast it writes. */
+data class TalkMetricsLine(
+    val stepsPerSecond: Double,
+    val latePercent: Double,
+    val slowestMs: Double,
+    val textTokensPerSecond: Double?,
+    val positions: Int,
+    val contextLength: Int,
+    val underruns: Int,
+    val micDropped: Long,
+)
+
+/** [elapsedMs] of wall time; the text rate is over the seconds the model spoke its answers. */
+fun talkMetrics(stats: TalkStats, textTokens: Int, turns: List<TalkTurn>, positions: Int, contextLength: Int, elapsedMs: Long): TalkMetricsLine {
+    val speaking = turns.filter { !it.backchannel }.sumOf { it.audioSamples } / 24_000.0
+    return TalkMetricsLine(
+        stepsPerSecond = if (elapsedMs > 0) stats.steps * 1000.0 / elapsedMs else 0.0,
+        latePercent = if (stats.steps > 0) stats.lateSteps * 100.0 / stats.steps else 0.0,
+        slowestMs = stats.maxStepMs,
+        textTokensPerSecond = if (speaking >= 1.0) textTokens / speaking else null,
+        positions = positions,
+        contextLength = contextLength,
+        underruns = stats.underruns,
+        micDropped = stats.micDropped,
+    )
+}
+
+@Composable
+private fun TalkMetrics(m: TalkMetricsLine) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            "%.1f/12.5 steps/s · %.1f%% late · slowest %.0f ms".format(m.stepsPerSecond, m.latePercent, m.slowestMs),
+            style = MetaText,
+        )
+        Text(
+            (m.textTokensPerSecond?.let { "text %.1f tok/s · ".format(it) } ?: "") +
+                "${m.positions}/${m.contextLength} pos · ${m.underruns} underruns · ${m.micDropped} drops",
+            style = MetaText,
+        )
     }
 }
 
@@ -490,7 +569,12 @@ private fun EndCard(ended: TalkState.Ended, state: TalkUiState, actions: TalkAct
                 Text("A longer talk needs a larger context (Talk settings).", style = MetaText, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        if (ended.result.turns.isNotEmpty()) Box(Modifier.weight(1f)) { Captions(ended.result.turns) }
+        val r = ended.result
+        if (r.stats.steps > 0) {
+            TalkMetrics(talkMetrics(r.stats, r.textTokens, r.turns, r.positions, r.contextLength, r.endedAtMs - r.startedAtMs))
+        }
+        state.heardProblem?.let { Notice(Icons.Outlined.WarningAmber, it) }
+        if (r.turns.isNotEmpty() || state.heard.isNotEmpty()) Box(Modifier.weight(1f)) { Captions(r.turns, state.heard) }
     }
 }
 
@@ -565,6 +649,16 @@ private fun TalkSettingsDialog(state: TalkUiState, actions: TalkActions, onDismi
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SwitchRow("Murmurs", "The model says “mm-hm” while you talk.", state.settings.backchannels, actions.onBackchannels)
+                SwitchRow(
+                    "Show what you said",
+                    if (state.canTranscribe) {
+                        "Android's on-device speech recognition writes down your words. The model never sees them; it may slow a warm phone."
+                    } else {
+                        "This phone has no on-device speech recognition."
+                    },
+                    state.settings.transcribe && state.canTranscribe,
+                    actions.onTranscribe,
+                )
                 SwitchRow(
                     "Keep the audio",
                     "Saves each talk's audio with its history, your voice included. Off by default.",

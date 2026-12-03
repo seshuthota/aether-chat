@@ -57,6 +57,8 @@ data class TalkResult(
     val filesTested: Boolean,
     /** The talk's audio when recording was on (6.7), written by the history after the talk. */
     val recording: TalkRecorder? = null,
+    /** Text tokens the model wrote. */
+    val textTokens: Int = 0,
 )
 
 sealed interface TalkState {
@@ -95,6 +97,8 @@ data class LiveTalk(
     val positions: Int = 0,
     val contextLength: Int = 0,
     val stats: TalkStats = TalkStats(),
+    /** Text tokens the model wrote (its captions), for the text rate. */
+    val textTokens: Int = 0,
 )
 
 /**
@@ -131,6 +135,12 @@ class DuplexHost(
 
     private val _live = MutableStateFlow(LiveTalk())
     val live: StateFlow<LiveTalk> = _live.asStateFlow()
+
+    /**
+     * Gets each microphone block too (16 kHz mono, a copy), on the engine thread: the
+     * user's transcript (UserTranscriber). It must not block; a throw is logged.
+     */
+    @Volatile var inputTap: ((FloatArray) -> Unit)? = null
 
     private var conversation: DuplexConversation? = null
     private var filesTested = false
@@ -317,6 +327,7 @@ class DuplexHost(
         val turns = TurnAssembler(c::detokenize, clock)
         @Volatile var dead = false
         private var blocks = 0
+        private var textTokens = 0
 
         fun result(frames: Int): TalkResult {
             turns.closeOpen()
@@ -330,6 +341,7 @@ class DuplexHost(
                 endedAtMs = clock(),
                 filesTested = filesTested,
                 recording = recorder,
+                textTokens = textTokens,
             )
         }
 
@@ -350,7 +362,9 @@ class DuplexHost(
 
         override fun onText(token: Int) = guard("text") {
             turns.onText(token)
-            postTurns()
+            textTokens++
+            val list = turns.turns()
+            _live.update { it.copy(turns = list, textTokens = textTokens) }
         }
 
         override fun onTurnStart(frame: Int, backchannel: Boolean) = guard("turn start") {
@@ -373,6 +387,7 @@ class DuplexHost(
 
         override fun onInput(samples: FloatArray) = guard("input") {
             recorder?.input(samples)
+            inputTap?.let { tap -> guard("input tap") { tap(samples) } }
             val level = rms(samples)
             // Positions are a cached value; the stats about once a second.
             val stats = if (blocks++ % STATS_EVERY == 0) runCatching { c.stats }.getOrNull() else null

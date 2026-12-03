@@ -16,6 +16,7 @@ import dev.aether.chatapp.core.data.TalkTurnEntity
 import dev.aether.chatapp.core.duplex.DuplexRole
 import dev.aether.chatapp.core.duplex.DuplexSet
 import dev.aether.chatapp.core.duplex.FileState
+import dev.aether.chatapp.core.duplex.HeardLine
 import dev.aether.chatapp.core.duplex.Headset
 import dev.aether.chatapp.core.duplex.HeadsetKind
 import dev.aether.chatapp.core.duplex.LiveTalk
@@ -90,6 +91,15 @@ class TalkScreenshotTest {
     private fun result(turns: List<TalkTurn>) = TalkResult(turns, 1900, 3840, 4096, TalkStats(steps = 1900, lateSteps = 12), 0, 154_000, true)
 
     @Test
+    fun theMetricsLine() {
+        val m = talkMetrics(TalkStats(steps = 500, lateSteps = 10, maxStepMs = 120.0), 40, listOf(answer), 1150, 4096, 40_000)
+        org.junit.Assert.assertEquals(12.5, m.stepsPerSecond, 1e-9)
+        org.junit.Assert.assertEquals(2.0, m.latePercent, 1e-9)
+        // 60 frames of speech are 4.8 s: 40 tokens over them.
+        org.junit.Assert.assertEquals(40 / 4.8, m.textTokensPerSecond!!, 1e-9)
+    }
+
+    @Test
     fun license() {
         shoot("talk-license", TalkUiState())
         compose.onNodeWithText("Continue").assertIsNotEnabled()
@@ -144,8 +154,13 @@ class TalkScreenshotTest {
 
     @Test
     fun speaking() {
-        shoot("talk-speaking", talking(listOf(murmur, answer.copy(open = true, text = "The capital of Australia is Canberra."))))
+        val heard = listOf(
+            HeardLine(0, 1_200, "What's the capital of Australia?", final = true),
+            HeardLine(1, 9_900, "And how many people live", final = false),
+        )
+        shoot("talk-speaking", talking(listOf(murmur, answer.copy(open = true, text = "The capital of Australia is Canberra."))).copy(heard = heard))
         compose.onNodeWithText("Speaking").assertIsDisplayed()
+        compose.onNodeWithText("What's the capital of Australia?").assertIsDisplayed()
     }
 
     @Test
