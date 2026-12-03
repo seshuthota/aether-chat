@@ -22,6 +22,10 @@ leaves the phone except the model download.
   or turn the screen off (a foreground service with a Stop action), and
   the model is unloaded after 10 minutes in the background or when
   Android runs low on memory.
+- **Talk**: a spoken, full-duplex conversation with a research voice
+  model (LFM3 Duplex): it listens while it speaks, murmurs while you talk,
+  and keeps a history of past talks. You import its files yourself; see
+  [Talk](#talk).
 
 ## How fast
 
@@ -77,6 +81,57 @@ supports their architecture and chat template. The app labels each file
 Base models (files without a chat template) are flagged: they continue
 text rather than answer.
 
+## Talk
+
+Talk (in the drawer) is a spoken conversation with
+`MAdel121/LFM3-Audio-2B-Full-Duplex`. Both sides can speak at once: the
+model hears you while it answers, murmurs ("mm-hm") while you talk at
+length, and decides by itself when to take or give up the turn. The screen
+shows live captions, a level ring, and the time a talk has left before it
+fills its context (about 2.5 minutes at the default 4096 positions; 8192
+is an option in Talk settings).
+
+**License.** The model, its audio files and its ear head are a
+**non-commercial research release**. The app does not ship them, download
+them or link to them, and they are not in this repository. Talk asks you
+to accept the license before you import anything, and the screen says
+"research model, non-commercial" while it runs.
+
+**The files.** You convert four files from the model's repository with the
+engine's tools (`tools/merge_lfm3_duplex.py`, `aether quantize`,
+`tools/make_lfm3_duplex_sidecar.py`), then pick all four at once in
+Talk → Import files. The app identifies each file by its content, not its
+name:
+
+| Role | The tested build |
+| --- | --- |
+| Language model | `LFM3-Duplex-2B-Q4_0.gguf`, 982 MB |
+| Audio mmproj (ear, depth decoder, codec) | `mmproj-LFM3-Duplex-Q8_0.gguf`, 304 MB |
+| Sidecar | `duplex.json`, 26 KB |
+| Ear head | `earhead.safetensors`, 1.4 MB |
+
+Files that match the engine's measured build by SHA-256 show as "the
+tested build". Other conversions are allowed with a warning. A Q4_K
+language model runs at about half real time on the phone and an
+unquantized mmproj falls behind after about 2000 positions, so both warn
+loudly.
+
+**Headphones only.** With the speaker the model hears itself, so Start is
+disabled until wired or USB-C headphones are plugged in. Bluetooth is not
+supported yet (its latency and call-quality microphone are unmeasured).
+Unplugging, a call, or another app taking the audio ends the talk.
+
+**One model at a time.** A talk needs about 1.4 GB. Starting one unloads
+the chat's model (it loads again on your next message), and Talk refuses
+to start with less than 2 GB of free memory. A talk keeps running with
+the app in the background or the screen off (a foreground service with a
+Stop action) and keeps the screen on while the app is open.
+
+**History and recording.** Every finished talk is kept under History with
+its turns. "Keep the audio" (off by default) also saves each talk as a
+stereo 24 kHz WAV, you on the left and the model on the right, which you
+can share or delete.
+
 ## Build
 
 You need JDK 21, Android SDK platform 36, and an arm64 phone running
@@ -128,7 +183,10 @@ against `gguf-py`'s `gguf_dump`, and the Hugging Face client against
 recorded responses. The downloader is tested over a mock server: resume, a
 server that ignores `Range`, a hash mismatch, a full disk and cancel. Also
 covered: the context planner, family sampling, Markdown, stats formatting
-and the catalog.
+and the catalog. For Talk: identifying the files (synthetic headers made in
+code; nothing from the licensed files), the talk state machine and turn
+assembly, the headphone rules, the recording's WAV layout, the history,
+and screenshots of every Talk state (`app/build/screenshots/talk-*.png`).
 
 **On the phone:**
 - The engine wiring: load, stream, stop, two turns in a row, and the
@@ -138,6 +196,12 @@ and the catalog.
   and Gemma 4 keep their reasoning hidden.
 - The background reply service.
 - The Room migrations.
+- Talk, when the duplex files are on the phone in
+  `/data/local/tmp/aether/duplex/` (pushed by the engine's
+  `scripts/duplex-phone.sh`, never bundled): a recorded question through
+  the app gives the engine CLI's turns, and a live talk under the
+  foreground service starts and stops cleanly. Without the files these
+  tests are skipped.
 
 `phone-test.sh` copies the test models it finds on the PC to the phone and
 keeps the screen on while it runs. The checks done by hand are in
@@ -162,13 +226,14 @@ the engine's method. The output is one table per backend, in
 app/src/main/java/dev/aether/chatapp/
   AppContainer.kt          process-wide engine, database, HTTP; the Application
   core/engine/             EngineHost (the one engine thread), ReplyService
+  core/duplex/             Talk: its files, DuplexHost, TalkService, route, recording, history
   core/chat/               messages, context planner, family sampling, stats
   core/models/gguf/        GGUF header reader, remote header check
   core/models/hf/          Hugging Face API
   core/models/download/    resumable downloader and its WorkManager worker
   core/models/catalog/     the bundled catalog
   core/data/               Room database, token store, repositories
-  ui/                      Chats, Chat, Library, settings, Markdown
+  ui/                      Chats, Chat, Library, Talk, settings, Markdown
 app/schemas/               exported Room schemas
 docs/                      backend measurements, manual checks, KV reuse notes
 engine/                    the pinned engine library and ENGINE.md

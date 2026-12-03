@@ -798,12 +798,62 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       talks or reopen); until then every talk closes and releases the
       engine when it ends.
 - **REVIEW T3.**
-- [ ] T4: the Talk screen.
-- [ ] T5: life on a phone (interruptions, measurements, screen off,
-      Bluetooth, 8192 context).
+- [x] T4: the Talk screen (`ui/TalkScreen`, `ui/TalkViewModel`), a
+      "Talk" item in the drawer. The setup from T2 lives here: the
+      license card (a checkbox, then Continue; the date is kept), the
+      four file rows with their states and warnings, the import picker
+      (all four at once) with progress, Delete, and the developer `adb`
+      folder switch in Talk settings. The talk itself: the microphone
+      permission flow, the route check (`core/duplex/AudioRoute`,
+      `HeadsetPolicy`: wired and USB-C headsets are ready, the speaker
+      alone disables Start, Bluetooth disables it with a reason until
+      T5 measures it), the level ring (microphone and model), the
+      time-left bar (nominal 25 positions/s, then the measured rate),
+      captions with murmur chips, the end card for each reason,
+      keep-screen-on while a talk is open, Talk settings (context
+      4096/8192, murmurs, keep the audio). JVM: `TalkScreenshotTest`
+      (14 tests; every state light and dark into
+      `app/build/screenshots/talk-*`; Start disabled without headphones
+      and with Bluetooth only), `TalkLogicTest` (4), `TalkPiecesTest`'s
+      route rules. **Owed: phone run** of the hand checks in
+      `docs/manual-checks.md` (Talk): a three-question talk, a murmur,
+      talking over the model, a silent minute, the end at the context.
+- [x] T5, the code: `TalkGuard` ends a talk on unplugging (becoming
+      noisy, or the route leaving Ready: `HEADPHONES_REMOVED`) and on
+      audio focus loss or refusal (`INTERRUPTED`: a call, another app);
+      `TalkService.onTaskRemoved` ends a swiped-away talk as STOPPED; the
+      warm-phone notice (over 5% late steps in a 10 s window, at least
+      50 steps). JVM: `DuplexHostTest` (24). **Owed: phone run** of the
+      interruption checks (unplug, call, another app, permission revoked,
+      swipe), **the measurements** (real-time factor, late steps,
+      underruns, microphone drops, battery per minute; cool and after 10
+      minutes; into `docs/` and `../Aether/results/lfm3-duplex/`),
+      **screen off** (if late steps pass 5%, keep the screen on and say
+      so in the notification), **Bluetooth** (A2DP latency, SCO switch;
+      stays disabled until measured) and **8192** (a 5-minute talk; the
+      option stays only if a hot phone stays under 5% late; it is offered
+      until then). Also owed: the `Duplex.open` time (T3).
 - **REVIEW T5.**
-- [ ] T6: history (Room v4) and recording.
-- [ ] T7: a build to keep (R8 release talk, manual checks, README).
+- [x] T6: Room v4: `talks` and `talk_turns` (`core/data/TalkTables`,
+      cascade delete), `MIGRATION_3_4` with the exported schema's own SQL
+      (`TalkPiecesTest` checks it against `schemas/.../4.json`);
+      `TalkHistory` saves each ended talk once (not the file-path clips)
+      and deletes its recording with it; the History tab and a talk's
+      detail (turns, share, delete with a confirmation). Recording, off by
+      default: `TalkRecorder` keeps the microphone (`onInput`, resampled
+      to 24 kHz) and the model's audio placed at `startFrame × 1920`, and
+      writes the CLI's layout (stereo 24 kHz 16-bit WAV, microphone left,
+      model right) into `filesDir/talks/`, shared through a FileProvider.
+      JVM: `TalkPiecesTest` (10). **Owed: phone run** of
+      `MigrationTest.migratesFrom3To4` (instrumented, like the other
+      migrations) and `TalkServiceDeviceTest` (now also deletes the
+      history row its talk leaves).
+- [x] T7: `docs/manual-checks.md` has a Talk section (T4, T5, T6 and the
+      release checks); the README has the Talk screen, the files to
+      import, the license and the headphone rule. The R8 release build
+      passes on the pinned AAR and keeps `dev.aether.Duplex`, its listener
+      and `onDuplexEvent`; the APK has no duplex file. **Owed: phone run**
+      of a release talk.
 - **REVIEW T7.**
 
 ## 13. Decisions for seshu (defaults in bold, used until decided)

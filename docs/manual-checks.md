@@ -99,6 +99,84 @@ checked by hand in a real chat:
 - [ ] Math: inline and display formulas render in replies, in light and
       dark theme, and while streaming.
 
+## Talk (M6)
+
+Import the four files first (Talk → accept the license → Import files,
+all four at once). Every file should show "The tested build". Use wired
+or USB-C headphones unless a check says otherwise. Record the SoC
+temperature before and after each talk. Each ended talk shows up under
+History.
+
+Talks (T4):
+
+- [ ] No headphones: Start is disabled and the line says to plug them in.
+      Plug them in and Start enables with the headset's name.
+- [ ] First Start asks for the microphone. Deny it: there is a message and
+      no talk. Allow it: the talk opens ("Opening", then "Listening").
+- [ ] A three-question talk (for example: the capital of Australia, then
+      two follow-ups). The captions follow the speech, and the time-left
+      bar moves at about 25 positions a second.
+- [ ] Speak at length: the model murmurs ("mm-hm" chips) and does not
+      take the turn.
+- [ ] Talk over the model mid-answer. It should yield on its own; the app
+      does not cut it off. Write down whether it yields.
+- [ ] Stay silent for a minute: no reply and no failure. "Listening"
+      stays up and the late-step count stays low.
+- [ ] Let a 4096 talk run to the end: the end card says "The talk reached
+      its length" and points to Talk settings.
+- [ ] The screen stays on during a talk and may sleep after it ends.
+- [ ] Chat while a talk is running: the chat says Talk is using the
+      engine. After the talk, the chat's model loads again on the next
+      message.
+
+Life on a phone (T5):
+
+- [ ] Unplug the headphones mid-talk: the talk ends with "The headphones
+      were removed.", and nothing comes out of the speaker.
+- [ ] An incoming call (focus loss) ends the talk with "Interrupted by a
+      call or another app."
+- [ ] Another app starts playing audio (music, a video): the talk ends
+      the same way.
+- [ ] Revoke the microphone in system settings during a talk. Android
+      restarts the app. Write down what the app shows on return; the
+      talk is lost and is not in History.
+- [ ] Swipe the app away from Recents during a talk: the notification
+      goes away, the talk ends as stopped, and History has it.
+- [ ] The notification's Stop ends the talk.
+- [ ] **Measure:** a 2-minute talk on a cool phone, then again after 10
+      minutes of talks. Record the real-time factor, late steps,
+      underruns, microphone drops, battery % per minute, and the
+      temperature and clock caps. Compare with D6 (1.2–1.8x). Record the
+      results in `docs/talk.md` and the raw runs in
+      `../Aether/results/lfm3-duplex/`.
+- [ ] **Screen off:** lock the phone during a talk (the service keeps it
+      running). If late steps go past 5%, the screen must stay on: say so
+      in the notification and the README.
+- [ ] **Bluetooth:** with only a Bluetooth headset connected, Start is
+      disabled with "Bluetooth headsets are not supported yet". Measure
+      (on a build with the check lifted) the turn latency over A2DP and
+      whether the input switches to SCO. Enable it only if the numbers hold up.
+- [ ] **8192 context:** a 5-minute talk with Talk settings → 8192. Check
+      late steps past position 6000. Keep the option only if a hot phone
+      stays under 5% late.
+
+History and recording (T6):
+
+- [ ] History lists each talk with its date, length, end reason, answers
+      and murmurs. Opening one shows its turns; Delete asks first, then
+      removes it.
+- [ ] Turn on "Keep the audio" in Talk settings, talk, then open the
+      talk in History: Share sends a stereo 24 kHz WAV (you on the left, the model
+      on the right) whose replies line up with your questions. Deleting
+      the talk deletes the file.
+- [ ] Update from a build before Talk: old chats are still there (Room
+      3 → 4) and History is empty.
+
+Release (T7):
+
+- [ ] An R8 release build: a full talk works (Duplex and its JNI callback
+      survive shrinking), and so do the import and History.
+
 ## Settings
 
 - [ ] Backend CPU/GPU/DSP: each loads and replies; a backend that refuses
