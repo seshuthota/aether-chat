@@ -32,11 +32,15 @@ below are quoted from that tree; re-check them when the engine moves.
   context length, thinking on / off (LFM3, Gemma 4), CPU cores.
 - A developer setting that shows what the engine did: reused tokens,
   load time, which backend ran the prompt.
+- **Talk** (milestone M6): a full-duplex voice conversation with
+  LFM3-Audio-2B-Full-Duplex through the AAR's `dev.aether.Duplex`, from
+  files the user imports. The plan is
+  `../aether-infer/docs/aether-chat-duplex.md`.
 
 **Out (for now):**
 
-- Images, audio, tool calls, RAG / documents. The engine runs LFM3-VL,
-  LFM3-Audio, Whisper and Qwen3-TTS, but the app is text chat for now.
+- Images, RAG / documents, and audio other than Talk (the engine also runs
+  LFM3-VL, Whisper and Qwen3-TTS; the app does not use them yet).
 - Running models the engine does not support (section 7.4 filters them).
 - A server mode or an API for other apps.
 - Play Store publishing. The app is sideloaded (`adb install`) until
@@ -67,6 +71,17 @@ below are quoted from that tree; re-check them when the engine moves.
    itself (GGUF headers, Hugging Face JSON) the reference is external:
    `gguf-py`'s `gguf_dump` output and recorded Hugging Face responses
    (section 11).
+6. **The duplex release is non-commercial.** The weights, the backchannel
+   clips and the ear head of `MAdel121/LFM3-Audio-2B-Full-Duplex` (M6) are
+   a non-commercial research release. They are never in the APK, the
+   assets, `catalog.json`, a download URL or a fetch default, and never in
+   a commit (not even a header cut from them as a test fixture). Users
+   import their own files after reading and accepting the license; the
+   device tests read them from the test app's directory, pushed by a
+   script.
+7. **One model in memory.** A talk unloads the text session first
+   (`EngineHost.reserve`), and no text model loads while a talk holds the
+   engine.
 
 ## 3. What the engine offers today
 
@@ -236,6 +251,11 @@ then a new AAR here. E1–E3 landed at `3d92d08`; E4–E6 are still open.
 | E4 | Inspect a model file without loading it | `aether_inspect(path, buf, cap)` writing JSON: architecture, family, file type, context length, the set of tensor types, and which backends can load it | M2 (nice to have) | Fallback: the app's own GGUF header reader (section 7.4), which it needs anyway to check files before download |
 | E5 | Version on the Kotlin side | `Aether.version` (calls `aether_version`) | M1 | `ENGINE.md` / the dependency version string |
 | E6 | A published AAR | The engine's release job attaches `aether-<v>-android-arm64.aar` to a GitHub release (already planned in its release plan) | M5 | `engine/maven` (section 4.2) |
+
+For Talk (M6) the engine added DE1–DE5 of
+`../aether-infer/docs/aether-chat-duplex.md` (why a talk ended, the
+microphone's blocks, positions used, live timing, routing); they landed
+with the duplex merge at `5953f5b`.
 
 E1 to E3 were the "C API v2" slice of the engine's P6 that a chat app
 needs; they landed as one engine change, so the app can be multi-turn from
@@ -713,11 +733,41 @@ place; a real signing key and the full manual checklist are pending.**
 The release reads an optional `keystore.properties` (kept out of the repo)
 and falls back to debug signing without it.
 
-- [x] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR. Pinned at `0491ca8` (2026-11-09), `f6aea50` (2026-11-10: Q4_K and Q6_K lookup tables), `accd54d` (2026-11-22: Llama 3.2, Qwen3, Gemma 3, 1-bit Q1_0, new chat templates), then `f8ec824` (2026-11-25: image and audio LMs on the GPU and DSP; the app is still text only).
+- [x] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR. Pinned at `0491ca8` (2026-11-09), `f6aea50` (2026-11-10: Q4_K and Q6_K lookup tables), `accd54d` (2026-11-22: Llama 3.2, Qwen3, Gemma 3, 1-bit Q1_0, new chat templates), `f8ec824` (2026-11-25: image and audio LMs on the GPU and DSP; the app is still text only), then `5953f5b` (2026-12-03: `dev.aether.Duplex` for Talk, M6).
 - [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name. **R8 and versioning done; the signing key is open.**
 - [ ] Run `docs/manual-checks.md` in full on the release build.
 - [x] `README.md`: what the app is, how to build both ways, where models come from, the engine version it ships. First version 2026-11-09, with the llama.cpp comparison for Qwen2.5 0.5B; the other models' rows wait for `scripts/bench-vs-llama.sh`.
 - **REVIEW 5.** Then seshu decides on a GitHub remote, its visibility, and distribution.
+
+### M6: Talk (full-duplex voice)
+
+The plan, its design and its decisions are
+`../aether-infer/docs/aether-chat-duplex.md` (phases T0–T7, decisions in
+its section 11, defaults used until decided). The engine side (T0) is done
+in `aether-infer`; this list tracks the app's phases. Ground rules 6
+(license) and 7 (one model in memory) apply.
+
+- [x] T1: branch `talk`; engine pinned at `5953f5b` (the duplex merge).
+      The AAR has `dev/aether/Duplex.class` and its keep rules and no
+      duplex file (`unzip -l`: the manifest, `classes.jar`, the two `.so`
+      files). The text app's JVM tests pass on it. **Owed: phone run** of
+      the text app's instrumented tests on the new AAR
+      (`scripts/phone-test.sh`).
+- [ ] T2: the files (`core/duplex/DuplexFiles`): `filesDir/duplex/`,
+      identification by content, the SHA-256 table of the tested build,
+      the license acceptance, import, delete; `ModelScanner` never sees
+      them.
+- [ ] T3: `EngineHost.reserve/release`, `DuplexHost` (state machine,
+      events to turns) over a small interface on `dev.aether.Duplex`,
+      `TalkService` (`foregroundServiceType="microphone"`).
+- **REVIEW T3.**
+- [ ] T4: the Talk screen.
+- [ ] T5: life on a phone (interruptions, measurements, screen off,
+      Bluetooth, 8192 context).
+- **REVIEW T5.**
+- [ ] T6: history (Room v4) and recording.
+- [ ] T7: a build to keep (R8 release talk, manual checks, README).
+- **REVIEW T7.**
 
 ## 13. Decisions for seshu (defaults in bold, used until decided)
 
