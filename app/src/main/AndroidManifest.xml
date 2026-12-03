@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Talk (M6): the live duplex conversation records the microphone
+         (asked for at run time) in a microphone foreground service. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <application
         android:name=".AetherChatApp"
@@ -51,6 +55,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Generates a chat reply with an on-device language model the user started; it ends when the reply ends or the user taps Stop." />
         </service>
+
+        <!-- Holds a talk in the foreground (TalkService); started from the
+             Talk screen's Start, while the app is visible. -->
+        <service
+            android:name=".core.duplex.TalkService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <receiver
             android:name=".core.models.download.DownloadActionReceiver"

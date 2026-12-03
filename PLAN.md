@@ -770,9 +770,33 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       Note: the header cannot tell the duplex merge from the base
       LFM3-Audio LM or mmproj (same keys and tensors); only the hash does,
       so the base files import as "another build".
-- [ ] T3: `EngineHost.reserve/release`, `DuplexHost` (state machine,
-      events to turns) over a small interface on `dev.aether.Duplex`,
-      `TalkService` (`foregroundServiceType="microphone"`).
+- [x] T3: `EngineHost.reserve/release` (`EngineState.Reserved`; a load
+      fails with "Talk is using the engine"; `unload()` from the idle
+      timer or `onTrimMemory` leaves a reserved engine reserved, and
+      `onTrimMemory` only logs during a talk). `DuplexHost` with its state
+      machine (Idle, NoFiles, Opening, Ready, Talking, Stopping, Ended,
+      Failed) over `DuplexConversation`, a small interface on
+      `dev.aether.Duplex` (`AarDuplex`); the 2 GB memory check after the
+      text model is unloaded; events into turns (`TurnAssembler`: replies,
+      murmurs, the bc-overlap order, open turns closed at the end, the
+      200 ms caption throttle, speech frames). `TalkService`
+      (`foregroundServiceType="microphone"`, wake lock, Stop, elapsed time)
+      started when a talk starts; `RECORD_AUDIO` and
+      `FOREGROUND_SERVICE_MICROPHONE` in the manifest. JVM:
+      `DuplexHostTest` (22), `TurnAssemblerTest` (3),
+      `EngineReservationTest` (4).
+      **Owed: phone run** of `DuplexHostDeviceTest` (q1 through
+      `DuplexHost`'s file path equals the CLI's turn list: frames 131, one
+      turn 4.64–9.44 s, 60 frames, the Canberra answer; also prints the
+      `Duplex.open` time and PSS) and `TalkServiceDeviceTest` (8 s live,
+      stops cleanly, no AAR thread left, the engine released). Both
+      compile; they read the files from the engine tests' folder
+      `/data/local/tmp/aether/duplex/` (pushed by aether-infer's
+      `scripts/duplex-phone.sh`; `scripts/phone-test.sh` opens it to the
+      app and says when they would skip). **Owed: the `Duplex.open`
+      measurement** and the decision it drives (keep `Ready` between
+      talks or reopen); until then every talk closes and releases the
+      engine when it ends.
 - **REVIEW T3.**
 - [ ] T4: the Talk screen.
 - [ ] T5: life on a phone (interruptions, measurements, screen off,

@@ -50,6 +50,24 @@ sealed interface EngineState {
     data class Ready(val info: EngineInfo) : EngineState
     data class Generating(val info: EngineInfo) : EngineState
     data class Failed(val message: String, val modelName: String?, val backend: Backend?) : EngineState
+
+    /** Another part of the app holds the engine (a talk, M6): no text model loads until it is released. */
+    data class Reserved(val owner: String) : EngineState
+}
+
+/** A [EngineHost.load] refused because [owner] holds the engine ([EngineHost.reserve]). */
+class EngineReservedException(val owner: String) : IllegalStateException("$owner is using the engine")
+
+/**
+ * One model in memory (PLAN.md rule 7): the part of [EngineHost] a talk
+ * needs, so `DuplexHost` can be tested without the engine.
+ */
+interface EngineReservation {
+    /** Unloads the text session (a reply in progress is stopped first) and refuses loads until [release]. */
+    suspend fun reserve(owner: String)
+
+    /** Lets text models load again. */
+    suspend fun release()
 }
 
 data class Sampling(
@@ -111,7 +129,7 @@ sealed interface ChatEvent {
  * backend or options change, and reuses it otherwise (so the KV cache
  * survives between turns).
  */
-class EngineHost(private val filesDir: File) {
+class EngineHost(private val filesDir: File) : EngineReservation {
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "aether-engine") }
     private val dispatcher: CoroutineContext = thread.asCoroutineDispatcher()
 
@@ -128,8 +146,15 @@ class EngineHost(private val filesDir: File) {
     private var loadedKey: String? = null
     private val stopFlag = AtomicBoolean(false)
 
+    /** Who holds the engine ([reserve]); read and written on the engine thread. */
+    @Volatile private var reservedBy: String? = null
+
+    /** Whether a talk (or another owner) holds the engine; safe from any thread. */
+    val reserved: Boolean get() = reservedBy != null
+
     suspend fun load(model: LocalModel, backend: Backend, opts: LoadOpts = LoadOpts()): Result<Loaded> =
         withContext(dispatcher) {
+            reservedBy?.let { return@withContext Result.failure(EngineReservedException(it)) }
             val key = "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}"
             val current = info
             if (session != null && loadedKey == key && current != null) {
@@ -289,9 +314,32 @@ class EngineHost(private val filesDir: File) {
         stopFlag.set(false)
     }
 
+    /**
+     * Closes the text session. A reserved engine holds none, and stays
+     * reserved: the idle timer and onTrimMemory call this, and a talk is
+     * foreground work they leave alone (aether-chat-duplex.md 6.3).
+     */
     suspend fun unload() = withContext(dispatcher) {
         closeLocked()
-        _state.value = EngineState.Idle
+        if (reservedBy == null) _state.value = EngineState.Idle
+    }
+
+    override suspend fun reserve(owner: String) {
+        // A reply holds the engine thread until it returns: stop it first,
+        // or the reservation would wait for the whole reply.
+        stop()
+        withContext(dispatcher) {
+            closeLocked()
+            reservedBy = owner
+            _state.value = EngineState.Reserved(owner)
+        }
+    }
+
+    override suspend fun release() = withContext(dispatcher) {
+        if (reservedBy != null) {
+            reservedBy = null
+            _state.value = EngineState.Idle
+        }
     }
 
     fun shutdown() {

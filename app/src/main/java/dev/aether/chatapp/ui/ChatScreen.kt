@@ -316,7 +316,7 @@ private fun ChatTopBar(state: ChatUiState, engineState: EngineState, actions: Ch
                         menu = false
                         actions.onMeasure()
                     }
-                    MenuItem("Unload model", Icons.Outlined.Eject, idle && engineState !is EngineState.Idle) {
+                    MenuItem("Unload model", Icons.Outlined.Eject, idle && engineState !is EngineState.Idle && engineState !is EngineState.Reserved) {
                         menu = false
                         actions.onUnload()
                     }
@@ -358,6 +358,7 @@ private fun ModelTitle(state: ChatUiState, engineState: EngineState, onClick: ()
         is EngineState.Ready -> "${engineState.info.backend.label} · ready" to false
         is EngineState.Generating -> "${engineState.info.backend.label} · writing" to false
         is EngineState.Failed -> "Could not load" to true
+        is EngineState.Reserved -> "${engineState.owner} is using the engine" to false
         EngineState.Idle -> backend to false
     }
     Column(

@@ -206,7 +206,7 @@ class ChatViewModel(
                         val pss = withContext(Dispatchers.Default) { processPssBytes() }
                         _state.update { it.copy(ramBytes = pss) }
                     }
-                    EngineState.Idle, is EngineState.Failed -> _state.update { it.copy(ramBytes = null) }
+                    EngineState.Idle, is EngineState.Failed, is EngineState.Reserved -> _state.update { it.copy(ramBytes = null) }
                     else -> Unit
                 }
             }

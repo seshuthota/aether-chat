@@ -162,6 +162,9 @@ class DuplexFiles(
         onProgress: (done: Long, total: Long?) -> Unit = { _, _ -> },
     ): ImportResult = withContext(io) {
         if (!licenseAccepted()) throw LicenseNotAcceptedException()
+        // Outside the mutex: closing a talk takes DuplexHost's lock, and its
+        // open() reads the files under that lock (one lock order only).
+        beforeChange()
         mutex.withLock {
             dir.mkdirs()
             if (size != null && size > 0) {
@@ -172,7 +175,6 @@ class DuplexFiles(
                     )
                 }
             }
-            beforeChange()
             val part = File(dir, ".import.part")
             val digest = MessageDigest.getInstance("SHA-256")
             try {
@@ -222,8 +224,8 @@ class DuplexFiles(
 
     /** Deletes the imported files (never the adb folder, which is the user's own). */
     suspend fun delete() = withContext(io) {
+        beforeChange()
         mutex.withLock {
-            beforeChange()
             DuplexRole.entries.forEach { File(dir, it.fileName).delete() }
             File(dir, ".import.part").delete()
             File(dir, HASHES).delete()

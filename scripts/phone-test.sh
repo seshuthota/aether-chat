@@ -78,6 +78,20 @@ adb install -r "$test_apk" >/dev/null
 # redirection or quoting that adb's remote shell would lose.
 adb push "$model" /data/local/tmp/aether-test.gguf >/dev/null
 adb shell chmod 755 /data/local/tmp
+
+# Talk's device tests (DuplexHostDeviceTest, TalkServiceDeviceTest) read the
+# LFM3 Duplex files where the engine's tests keep them: they are a
+# non-commercial release, never in this repo, the APKs or the app's own
+# filesDir/duplex/ (the user's imports). aether-infer's
+# scripts/duplex-phone.sh pushes them; here they are only made readable to
+# the app's uid for the run (adb push may keep a 0600 mode).
+duplex=/data/local/tmp/aether/duplex
+if adb shell "[ -f $duplex/duplex.json ]" 2>/dev/null; then
+    adb shell "chmod 755 /data/local/tmp/aether $duplex && chmod a+r $duplex/*" >/dev/null 2>&1 || true
+    echo "duplex files: $duplex (the Talk device tests run)"
+else
+    echo "duplex files: none in $duplex; the Talk device tests will SKIP (aether-infer/scripts/duplex-phone.sh)"
+fi
 # Long replies (reasoning on one core) take minutes: with the screen off,
 # the cached-app freezer stops the test process (do_freezer_trap) and the
 # run hangs. Keep the screen on for the run and restore the setting after.

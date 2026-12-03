@@ -15,7 +15,10 @@ import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.ModelRepository
 import dev.aether.chatapp.core.data.TokenStore
+import android.app.ActivityManager
+import dev.aether.chatapp.core.duplex.AarDuplex
 import dev.aether.chatapp.core.duplex.DuplexFiles
+import dev.aether.chatapp.core.duplex.DuplexHost
 import dev.aether.chatapp.core.engine.EngineHost
 import dev.aether.chatapp.core.models.catalog.Catalog
 import dev.aether.chatapp.core.models.catalog.CatalogModel
@@ -91,12 +94,26 @@ class AppContainer(context: Context) {
     val catalog: List<CatalogModel> by lazy { Catalog.load(appContext) }
 
     /** The Talk files (M6): imported into filesDir/duplex/, a folder ModelScanner never reads. */
-    val duplexFiles = DuplexFiles(
+    val duplexFiles: DuplexFiles = DuplexFiles(
         dir = File(appContext.filesDir, "duplex"),
         adbDir = {
             if (appSettings.talkAdbFolder.first()) appContext.getExternalFilesDir(null)?.let { File(it, "duplex") } else null
         },
         licenseAccepted = { appSettings.duplexLicenseAcceptedAt.first() != null },
+        // An import or a delete closes a talk on the files first.
+        beforeChange = { duplexHost.close() },
+    )
+
+    /** The one owner of a duplex conversation; it reserves [engine] while a talk is open. */
+    val duplexHost: DuplexHost = DuplexHost(
+        engine = engine,
+        files = { duplexFiles.check() },
+        opener = AarDuplex.opener,
+        availableMemory = {
+            ActivityManager.MemoryInfo()
+                .also { appContext.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+                .availMem
+        },
     )
 
     init {
@@ -140,6 +157,12 @@ class AetherChatApp : Application() {
             container.engine,
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
         )
+        // A talk is held in the foreground by its own service (microphone type).
+        dev.aether.chatapp.core.duplex.TalkService.watch(
+            this,
+            container.duplexHost,
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
+        )
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : androidx.lifecycle.DefaultLifecycleObserver {
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
@@ -163,8 +186,18 @@ class AetherChatApp : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // The code sandbox's isolated process has no container to trim.
+        if (android.os.Process.isIsolated()) return
         // TRIM_MEMORY_UI_HIDDEN (20) is not a low-memory signal: only the
         // running-critical/background levels unload the model.
+        if (container.engine.reserved) {
+            // A talk is foreground work: it keeps going (EngineHost.unload
+            // leaves a reserved engine alone anyway). Say so in the log.
+            if (level == TRIM_MEMORY_RUNNING_CRITICAL) {
+                android.util.Log.w("AetherChatApp", "memory is running critical during a talk; it keeps going")
+            }
+            return
+        }
         when (level) {
             TRIM_MEMORY_RUNNING_CRITICAL,
             TRIM_MEMORY_BACKGROUND,
