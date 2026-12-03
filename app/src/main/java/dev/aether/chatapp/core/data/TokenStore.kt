@@ -28,13 +28,7 @@ class TokenStore(context: Context) {
     private var cached: String? = null
 
     suspend fun load(): String? {
-        val stored = appContext.settingsStore.data.first()[key]
-        cached = stored?.let { encoded -> runCatching { decrypt(encoded) }.getOrNull() }
-        if (stored != null && cached == null) {
-            // The Keystore key was invalidated (a backup restore, a lock
-            // change): drop the unreadable ciphertext.
-            appContext.settingsStore.edit { it.remove(key) }
-        }
+        cached = read(key)
         return cached
     }
 
@@ -42,11 +36,37 @@ class TokenStore(context: Context) {
     fun current(): String? = cached
 
     suspend fun save(token: String?) {
+        cached = write(key, token)
+    }
+
+    /**
+     * Drops a key an older build stored under [name]. The value is encrypted
+     * with the Keystore key, so this deletes it without reading it.
+     */
+    suspend fun removeStoredKey(name: String) {
+        val pref = stringPreferencesKey(name)
+        if (appContext.settingsStore.data.first().contains(pref)) {
+            appContext.settingsStore.edit { it.remove(pref) }
+        }
+    }
+
+    private suspend fun read(pref: androidx.datastore.preferences.core.Preferences.Key<String>): String? {
+        val stored = appContext.settingsStore.data.first()[pref]
+        val value = stored?.let { encoded -> runCatching { decrypt(encoded) }.getOrNull() }
+        if (stored != null && value == null) {
+            // The Keystore key was invalidated (a backup restore, a lock
+            // change): drop the unreadable ciphertext.
+            appContext.settingsStore.edit { it.remove(pref) }
+        }
+        return value
+    }
+
+    private suspend fun write(pref: androidx.datastore.preferences.core.Preferences.Key<String>, token: String?): String? {
         val clean = token?.trim()?.takeIf { it.isNotEmpty() }
         appContext.settingsStore.edit { prefs ->
-            if (clean == null) prefs.remove(key) else prefs[key] = encrypt(clean)
+            if (clean == null) prefs.remove(pref) else prefs[pref] = encrypt(clean)
         }
-        cached = clean
+        return clean
     }
 
     private fun encrypt(text: String): String {

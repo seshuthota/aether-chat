@@ -159,7 +159,7 @@ private fun HiddenVariants(hidden: List<GgufVariant>) {
     )
 }
 
-internal const val ENGINE_RUNS = "It runs Qwen2.5, SmolLM2, LFM3, Gemma 4 and Qwen3.5 models."
+internal const val ENGINE_RUNS = "It runs Qwen2.5, Qwen3, Qwen3.5, SmolLM2, Llama 3.2, LFM3, Gemma 3 and Gemma 4 models."
 
 
 @Composable

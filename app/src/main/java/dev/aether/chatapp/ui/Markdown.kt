@@ -3,6 +3,7 @@ package dev.aether.chatapp.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -27,13 +28,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -60,14 +65,17 @@ sealed interface MdBlock {
     data class Quote(val text: String) : MdBlock
     data object Rule : MdBlock
 
+    /** Display math: `$$…$$` or `\[…\]`, its TeX without the delimiters. */
+    data class Math(val tex: String) : MdBlock
+
     /** Every row has [header]'s cell count: short rows are padded, long ones cut. */
     data class Table(val header: List<String>, val align: List<CellAlign>, val rows: List<List<String>>) : MdBlock
 }
 
 /**
  * The Markdown models write: headings, bullets and numbered lines (nested by
- * indent), fenced code, block quotes, rules, pipe tables, and inline
- * bold/italic/strikethrough/code/links. Anything else is a paragraph, so a
+ * indent), fenced code, block quotes, rules, pipe tables, display math
+ * ($$…$$, \[…\]), and inline bold/italic/strikethrough/code/links/math. Anything else is a paragraph, so a
  * reply that is still streaming always renders as something sensible.
  */
 fun parseMarkdown(text: String): List<MdBlock> {
@@ -101,6 +109,31 @@ fun parseMarkdown(text: String): List<MdBlock> {
                 if (value.isNotEmpty()) blocks += MdBlock.Code(language, value)
             }
             trimmed.isBlank() -> flushParagraph()
+            trimmed.startsWith("$$") || trimmed.startsWith("\\[") -> {
+                flushParagraph()
+                val close = if (trimmed.startsWith("$$")) "$$" else "\\]"
+                val tex = StringBuilder()
+                var rest = trimmed.substring(2)
+                // Until the closing delimiter, on this line or a later one;
+                // a reply still streaming has none yet.
+                while (true) {
+                    val end = rest.indexOf(close)
+                    if (end >= 0) {
+                        tex.append(rest, 0, end)
+                        rest = rest.substring(end + close.length).trim()
+                        break
+                    }
+                    tex.append(rest).append('\n')
+                    i++
+                    if (i >= lines.size) {
+                        rest = ""
+                        break
+                    }
+                    rest = lines[i].trimEnd()
+                }
+                if (tex.isNotBlank()) blocks += MdBlock.Math(tex.toString().trim())
+                if (rest.isNotEmpty()) paragraph.append(rest)
+            }
             isTableStart(lines, i) -> {
                 flushParagraph()
                 val header = cells(trimmed)
@@ -259,6 +292,13 @@ fun inlineMarkdown(
                 pop()
                 i = end + 1
             }
+            (c == '$' || (c == '\\' && text.startsWith("\\(", i))) && inlineMathAt(text, i) != null -> {
+                val (tex, next) = inlineMathAt(text, i)!!
+                pushStyle(SpanStyle(fontFamily = FontFamily.Serif))
+                append(mathText(tex))
+                pop()
+                i = next
+            }
             c == '*' && wrapped("**", "**", i).also { end = it } > 0 -> {
                 // "**bold *italic***": the bold closes on the last two stars.
                 if (end + 2 < text.length && text[end + 2] == '*') end++
@@ -368,6 +408,77 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier) {
                 }
                 MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 is MdBlock.Table -> TableBlock(block, ::inline)
+                is MdBlock.Math -> MathBlock(block.tex)
+            }
+        }
+    }
+}
+
+/** Display math, centered, with its matrices as bracketed grids; wide math scrolls sideways. */
+@Composable
+private fun MathBlock(tex: String) {
+    val parts = remember(tex) { splitMath(tex) }
+    val style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif)
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (part in parts) {
+                when (part) {
+                    is MathPart.Text -> Text(mathText(part.tex), style = style, textAlign = TextAlign.Center)
+                    is MathPart.Matrix -> MatrixGrid(part, style)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatrixGrid(matrix: MathPart.Matrix, style: TextStyle) {
+    val columns = matrix.rows.maxOfOrNull { it.size } ?: 0
+    val color = MaterialTheme.colorScheme.onSurface
+    Row(Modifier.height(IntrinsicSize.Min).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Bracket(matrix.open, left = true, color = color)
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (c in 0 until columns) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    for (row in matrix.rows) Text(mathText(row.getOrElse(c) { "" }), style = style)
+                }
+            }
+        }
+        Bracket(matrix.close, left = false, color = color)
+    }
+}
+
+/** A matrix's delimiter drawn as tall as the grid: [ ] ( ) | ‖ { }, or nothing. */
+@Composable
+private fun Bracket(kind: String, left: Boolean, color: Color) {
+    if (kind.isEmpty()) return
+    Canvas(Modifier.width(7.dp).fillMaxHeight()) {
+        val stroke = 1.3.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val inner = if (left) w else 0f
+        val outer = if (left) stroke else w - stroke
+        when (kind) {
+            "[", "]" -> {
+                drawLine(color, Offset(outer, 0f), Offset(outer, h), stroke)
+                drawLine(color, Offset(outer, 0f), Offset(inner, 0f), stroke)
+                drawLine(color, Offset(outer, h), Offset(inner, h), stroke)
+            }
+            "|" -> drawLine(color, Offset(w / 2, 0f), Offset(w / 2, h), stroke)
+            "‖" -> {
+                drawLine(color, Offset(w / 3, 0f), Offset(w / 3, h), stroke)
+                drawLine(color, Offset(2 * w / 3, 0f), Offset(2 * w / 3, h), stroke)
+            }
+            else -> {
+                // ( ) and { }: an arc bowing outwards.
+                val path = Path().apply {
+                    moveTo(inner, 0f)
+                    quadraticTo(outer - (inner - outer), h / 2, inner, h)
+                }
+                drawPath(path, color, style = Stroke(stroke))
             }
         }
     }

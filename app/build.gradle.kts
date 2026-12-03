@@ -28,10 +28,16 @@ fun pinnedFact(label: String): String =
 // With aether.local in local.properties the app links the engine checkout's
 // own build (its prebuilt jniLibs), not the pinned AAR, so ENGINE.md would
 // name the wrong engine: describe the checkout instead.
-val localEngine: File? = Properties()
-    .apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) } }
-    .getProperty("aether.local")
-    ?.let { rootProject.file(it) }
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val localEngine: File? = localProperties.getProperty("aether.local")?.let { rootProject.file(it) }
+
+// Web search's Tavily key. It is built into the APK, so a build with a key
+// must not be shared (PLAN.md, web search).
+val tavilyApiKey = localProperties.getProperty("tavily.apiKey").orEmpty().trim()
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 fun git(vararg args: String): String? = localEngine?.let { dir ->
     runCatching {
@@ -78,6 +84,7 @@ android {
         buildConfigField("String", "ENGINE_COMMIT", "\"${engineFact("Engine commit")}\"")
         buildConfigField("String", "ENGINE_FEATURES", "\"${engineFact("Features")}\"")
         buildConfigField("String", "ENGINE_SHA256", "\"${engineFact("SHA-256")}\"")
+        buildConfigField("String", "TAVILY_API_KEY", buildConfigString(tavilyApiKey))
     }
 
     buildFeatures {
@@ -156,6 +163,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // JavaScript for the agent's run_code tool. The script runs in an
+    // isolated process (CodeSandboxService) with Java types hidden.
+    implementation("org.mozilla:rhino:1.7.15")
     implementation("androidx.room:room-runtime:2.8.4")
     implementation("androidx.room:room-ktx:2.8.4")
     ksp("androidx.room:room-compiler:2.8.4")
@@ -176,4 +186,5 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.room:room-testing:2.8.4")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

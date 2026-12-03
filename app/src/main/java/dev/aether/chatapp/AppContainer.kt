@@ -3,6 +3,10 @@ package dev.aether.chatapp
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import dev.aether.chatapp.core.agent.AttachmentStore
+import dev.aether.chatapp.core.agent.SearxSearch
+import dev.aether.chatapp.core.agent.WebSearch
+import dev.aether.chatapp.core.agent.IsolatedScriptRunner
 import dev.aether.chatapp.core.data.AppDatabase
 import dev.aether.chatapp.core.data.AppSettingsStore
 import dev.aether.chatapp.core.data.ConversationRepository
@@ -16,6 +20,7 @@ import dev.aether.chatapp.core.models.catalog.Catalog
 import dev.aether.chatapp.core.models.catalog.CatalogModel
 import dev.aether.chatapp.core.models.download.Downloader
 import dev.aether.chatapp.core.models.hf.HuggingFaceClient
+import java.io.File
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -74,11 +79,23 @@ class AppContainer(context: Context) {
         database.messages(),
         database.settings(),
     )
+    val attachments = AttachmentStore(File(appContext.filesDir, "agent"))
+    // The Tavily key comes from BuildConfig (local.properties), WebSearch's default.
+    val webSearch = WebSearch(
+        http,
+        fallback =SearxSearch(http, directoryUrl = "https://searx.space/data/instances.json"),
+    )
+    val scripts = IsolatedScriptRunner(appContext)
 
     val catalog: List<CatalogModel> by lazy { Catalog.load(appContext) }
 
     init {
-        scope.launch { tokenStore.load() }
+        scope.launch {
+            tokenStore.load()
+            // Older builds kept the Tavily key in DataStore; it now comes
+            // from local.properties through BuildConfig.
+            runCatching { tokenStore.removeStoredKey("tavily_api_key") }
+        }
         scope.launch {
             if (appSettings.backendsRules.first() < ModelRepository.BACKENDS_RULE_VERSION) {
                 models.reparseBackends()
@@ -99,6 +116,10 @@ class AetherChatApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The code sandbox is an isolated process with no permissions. It
+        // must not open the database, read settings, scan models or start
+        // the reply service.
+        if (android.os.Process.isIsolated()) return
         // Build the container (database, token load, a first model scan) now,
         // not on the first screen's main thread.
         val container = container

@@ -37,7 +37,13 @@ class CatalogTest {
         assertEquals(setOf(Backend.CPU, Backend.GPU, Backend.DSP), qwen.backendSet)
         assertEquals("Q4_0", qwen.quantization)
         val gemma = models.first { it.id == "gemma-4-e2b-it-q4_0" }
-        assertEquals(setOf(Backend.CPU, Backend.GPU), gemma.backendSet)
+        assertEquals(setOf(Backend.CPU, Backend.GPU, Backend.DSP), gemma.backendSet)
         assertEquals("Q4_0", gemma.quantization)
+        val bonsai = models.first { it.id == "bonsai-1.7b-q1_0" }
+        assertEquals(setOf(Backend.CPU), bonsai.backendSet)
+        assertEquals("Q1_0", bonsai.quantization)
+        val qwen3 = models.first { it.id == "qwen3-0.6b-q4_k_m" }
+        assertEquals("Qwen3", qwen3.family)
+        assertEquals("Q4_K_M", qwen3.quantization)
     }
 }

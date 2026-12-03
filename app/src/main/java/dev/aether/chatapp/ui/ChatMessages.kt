@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +54,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.aether.chatapp.core.agent.isToolResult
+import dev.aether.chatapp.core.agent.looksLikeToolDraft
+import dev.aether.chatapp.core.agent.parseToolCall
+import dev.aether.chatapp.core.agent.toolStatus
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.MessageState
 import dev.aether.chatapp.core.chat.UiMessage
@@ -64,7 +69,13 @@ import kotlin.math.sin
 // --- Messages -----------------------------------------------------------------
 
 @Composable
-internal fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modifier) {
+internal fun MessageList(
+    state: ChatUiState,
+    actions: ChatActions,
+    modifier: Modifier,
+    /** How much of a long prompt the engine has read, while it reads it. */
+    readingPrompt: Float? = null,
+) {
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
     val topItems = if (state.trimmed) 1 else 0
@@ -88,11 +99,13 @@ internal fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Mod
             }
         }
         items(state.messages, key = { it.id }) { message ->
-            if (message.role == ChatRole.USER) {
-                UserMessage(message, actions)
+            if (message.role == ChatRole.USER && isToolResult(message.content)) {
+                ToolResultMessage(message)
+            } else if (message.role == ChatRole.USER) {
+                UserMessage(message, state.attachments.filter { it.messageId == message.id }.map { it.name }, actions)
             } else {
                 val isLast = message.id == last?.id
-                AssistantMessage(message, isLast, state.streaming, actions)
+                AssistantMessage(message, isLast, state.streaming, actions, readingPrompt.takeIf { isLast })
             }
         }
         item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
@@ -101,24 +114,74 @@ internal fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Mod
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserMessage(message: UiMessage, actions: ChatActions) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Box(
-            Modifier
-                .padding(start = 48.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .combinedClickable(onClick = {}, onLongClick = { actions.onMessageMenu(message) })
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        ) {
-            Text(message.content, style = MaterialTheme.typography.bodyLarge)
+private fun UserMessage(message: UiMessage, files: List<String>, actions: ChatActions) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (files.isNotEmpty()) {
+            Text(
+                files.joinToString(", "),
+                style = MetaText,
+                modifier = Modifier.padding(bottom = 4.dp, end = 4.dp),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Box(
+                Modifier
+                    .padding(start = 48.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .combinedClickable(onClick = {}, onLongClick = { actions.onMessageMenu(message) })
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(message.content, style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }
 
+@Composable
+private fun ToolResultMessage(message: UiMessage) {
+    val body = message.content.substringAfter('\n')
+    // A file or a page of search hits can run to thousands of characters:
+    // show the start, and the rest on a tap.
+    val long = body.length > TOOL_RESULT_PREVIEW_CHARS || body.lines().size > TOOL_RESULT_PREVIEW_LINES
+    var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    val shown = if (!long || expanded) {
+        body
+    } else {
+        body.lines().take(TOOL_RESULT_PREVIEW_LINES).joinToString("\n").take(TOOL_RESULT_PREVIEW_CHARS).trimEnd() + "…"
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (long) Modifier.clickable { expanded = !expanded } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(shown, style = MetaText)
+        if (long) {
+            Text(
+                if (expanded) "Show less" else "Show all",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+private const val TOOL_RESULT_PREVIEW_LINES = 6
+private const val TOOL_RESULT_PREVIEW_CHARS = 400
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AssistantMessage(message: UiMessage, isLast: Boolean, streaming: Boolean, actions: ChatActions) {
+private fun AssistantMessage(
+    message: UiMessage,
+    isLast: Boolean,
+    streaming: Boolean,
+    actions: ChatActions,
+    readingPrompt: Float? = null,
+) {
     var showStats by rememberSaveable(message.id) { mutableStateOf(false) }
     val writing = message.state == MessageState.STREAMING
     Column(
@@ -126,8 +189,18 @@ private fun AssistantMessage(message: UiMessage, isLast: Boolean, streaming: Boo
             .fillMaxWidth()
             .combinedClickable(onClick = {}, onLongClick = { actions.onMessageMenu(message) }),
     ) {
-        if (message.content.isBlank() && writing) {
+        val call = remember(message.id, message.content) { parseToolCall(message.content) }
+        val draft = remember(message.content) { looksLikeToolDraft(message.content) }
+        if (message.content.isBlank() && writing && readingPrompt != null) {
+            Text(
+                "Reading the prompt · ${(readingPrompt * 100).toInt()}%",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (message.content.isBlank() && writing) {
             ThinkingIndicator()
+        } else if (call != null || (writing && draft)) {
+            Text(call?.let(::toolStatus) ?: "Using a tool…", style = MaterialTheme.typography.bodyLarge)
         } else if (message.state == MessageState.ERROR) {
             // Usually the error itself: paths and tensor names, whose
             // underscores Markdown would read as emphasis.

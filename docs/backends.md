@@ -51,6 +51,9 @@ llama.cpp `d00685831`, in the README). The rest is pending a phone session.
   Q5_0 and Q8_0 files on the DSP even though the engine docs describe
   `--pure` Q4_0 / Q4_K_M; the header chips are permissive and the actual
   load result is what the library records.
+- In the newer families, Gemma 3 and Llama 3.2 run on the CPU, GPU and
+  DSP; Qwen3 is CPU-only (its per-head q/k norms need a path the device
+  backends do not have yet), and Bonsai's Q1_0 weights are CPU-only too.
 
 ## Network note
 

@@ -52,6 +52,9 @@ else
 fi
 
 echo "==> native libs (features: $features)"
+# Pinned commits may predate the engine's own 16 KB link flag; ask lld for
+# 16 KB-aligned LOAD segments here too (Android 15+ devices may use them).
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 (cd "$tree" && FEATURES="$features" scripts/android-native.sh)
 
 echo "==> :aether:assembleRelease"

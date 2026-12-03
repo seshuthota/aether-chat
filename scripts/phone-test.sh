@@ -40,8 +40,38 @@ echo "SoC temperature: ${temp:-unknown}"
 
 (cd "$root" && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
 
-adb install -r "$root/app/build/outputs/apk/debug/app-debug.apk" >/dev/null
-adb install -r "$root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+app_apk=$root/app/build/outputs/apk/debug/app-debug.apk
+test_apk=$root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+# The phone's app may be signed with the release key (keystore.properties)
+# rather than the debug key. Installing over it needs the same key, and the
+# other way out, an uninstall, deletes the models and chats. So when the
+# installed app's certificate is the release key's, sign both APKs with it.
+props=$root/keystore.properties
+if [ -f "$props" ] && adb shell pm path "$pkg" >/dev/null 2>&1; then
+    tools=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/* | sort -V | tail -1)
+    prop() { sed -n "s/^$1=//p" "$props" | head -1; }
+    ks=$(prop storeFile)
+    signed=$(mktemp -d "${TMPDIR:-/tmp}/aether-signed.XXXXXX")
+    adb pull "$(adb shell pm path "$pkg" | head -1 | sed 's/^package://' | tr -d '\r')" "$signed/installed.apk" >/dev/null
+    installed=$("$tools/apksigner" verify --print-certs "$signed/installed.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+    release=$(AETHER_KS_PASS=$(prop storePassword) keytool -list -keystore "$ks" -alias "$(prop keyAlias)" \
+        -storepass:env AETHER_KS_PASS -v 2>/dev/null | sed -n 's/^.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+    if [ -n "$installed" ] && [ "$installed" = "$release" ]; then
+        echo "the phone's app has the release key; signing the test APKs with it"
+        for apk in "$app_apk" "$test_apk"; do
+            AETHER_KS_PASS=$(prop storePassword) AETHER_KEY_PASS=$(prop keyPassword) "$tools/apksigner" sign \
+                --ks "$ks" --ks-key-alias "$(prop keyAlias)" \
+                --ks-pass env:AETHER_KS_PASS --key-pass env:AETHER_KEY_PASS \
+                --out "$signed/$(basename "$apk")" "$apk"
+        done
+        app_apk=$signed/app-debug.apk
+        test_apk=$signed/app-debug-androidTest.apk
+    fi
+fi
+
+adb install -r "$app_apk" >/dev/null
+adb install -r "$test_apk" >/dev/null
 
 # run-as needs the debug build. /data/local/tmp is 0771 shell-only, so
 # open it for the app's uid to cp the file into its own files/; no stdin
@@ -74,7 +104,7 @@ phone_sum=$(adb shell "run-as $pkg md5sum files/test.gguf" | tr -d '\r' | cut -d
 # differs in size (Gemma 4 is 2.8 GB).
 gguf=$root/../aether-infer/testdata/gguf
 adb shell "run-as $pkg mkdir -p files/eval"
-for name in smollm2-360m-instruct-q8_0.gguf LFM3-1.7B-Q4_K_M.gguf gemma-4-E2B-it-Q4_0.gguf; do
+for name in smollm2-360m-instruct-q8_0.gguf LFM3-1.7B-Q4_K_M.gguf gemma-4-E2B-it-Q4_0.gguf Supra2.5-65M-fixed.Q4_0.gguf; do
     [ -f "$gguf/$name" ] || continue
     want=$(stat -c %s "$gguf/$name")
     have=$(adb shell "run-as $pkg stat -c %s files/eval/$name 2>/dev/null" | tr -d '\r' || true)
@@ -85,7 +115,23 @@ for name in smollm2-360m-instruct-q8_0.gguf LFM3-1.7B-Q4_K_M.gguf gemma-4-E2B-it
     adb shell rm -f /data/local/tmp/aether-eval.gguf
 done
 
-out=$(adb shell am instrument -w "$test_pkg/$runner")
+# TEST_CLASS=dev.aether.chatapp.SomeTest (or Class#method) runs only that.
+filter=${TEST_CLASS:+-e class $TEST_CLASS}
+# vivo's freezer (do_freezer_trap) stops a test process that has no
+# screen in front, even with the phone awake and charging, and the run then
+# hangs. am instrument starts the process, so once it is up, bring the
+# app's own activity to the front: a foreground app is not frozen.
+log=$(mktemp "${TMPDIR:-/tmp}/aether-instrument.XXXXXX")
+adb shell am instrument -w $filter "$test_pkg/$runner" > "$log" &
+instrument=$!
+for _ in $(seq 1 30); do
+    adb shell pidof "$pkg" >/dev/null 2>&1 && break
+    sleep 1
+done
+adb shell am start -n "$pkg/.MainActivity" >/dev/null 2>&1 || true
+wait "$instrument" || true
+out=$(cat "$log")
+rm -f "$log"
 echo "$out"
 if echo "$out" | grep -q "FAILURES!!!"; then
     echo "instrumented tests failed" >&2

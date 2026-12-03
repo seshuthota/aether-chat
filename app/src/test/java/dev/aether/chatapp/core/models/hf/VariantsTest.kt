@@ -35,16 +35,18 @@ class VariantsTest {
         assertEquals("Q4_0_4_4", Quant.parse("Qwen2.5-1.5B-Instruct-Q4_0_4_4.gguf"))
         assertEquals("Q8_0", Quant.parse("qwen2.5-0.5b-instruct-q8_0.gguf"))
         assertEquals("Q4_0", Quant.parse("gemma-4-E2B-it-Q4_0.gguf"))
+        assertEquals("Q1_0", Quant.parse("Bonsai-1.7B-Q1_0.gguf"))
+        assertEquals("Q2_0", Quant.parse("Ternary-Bonsai-1.7B-Q2_0.gguf"))
         assertEquals("Q4_K_M", Quant.parse("Q4_K_M/model-00001-of-00003.gguf"))
         assertNull(Quant.parse("model.gguf"))
     }
 
     @Test
     fun predictionsFollowWhatTheEngineRuns() {
-        for (l in listOf("F16", "BF16", "Q8_0", "Q6_K", "Q6_K_L", "Q5_0", "Q4_0", "Q4_K_M", "Q4_K_L")) {
+        for (l in listOf("F16", "BF16", "Q8_0", "Q6_K", "Q6_K_L", "Q5_0", "Q4_0", "Q4_K_M", "Q4_K_L", "Q1_0")) {
             assertEquals(l, Prediction.LIKELY, Quant.info(l).prediction)
         }
-        for (l in listOf("Q4_K_S", "Q5_K_M", "Q5_K_S", "IQ4_XS", "Q3_K_M", "Q2_K", "Q4_1", "Q4_0_4_8", "MXFP4")) {
+        for (l in listOf("Q4_K_S", "Q5_K_M", "Q5_K_S", "IQ4_XS", "Q3_K_M", "Q2_K", "Q2_0", "Q4_1", "Q4_0_4_8", "MXFP4")) {
             val info = Quant.info(l)
             assertEquals(l, Prediction.WONT_RUN, info.prediction)
             assertNotNull(l, info.reason)
@@ -100,6 +102,15 @@ class VariantsTest {
     }
 
     @Test
+    fun aOneBitRepoIsCheckedOnce() {
+        val bonsai = GgufVariant("Q1_0", listOf(HfFile("Bonsai-1.7B-Q1_0.gguf", 248_302_272, null)))
+        val r = recommend(listOf(bonsai), 12 * gb, emptyMap())
+        assertNull(r.recommended)
+        assertEquals(bonsai, r.smallest)
+        assertEquals(listOf("Q1_0"), r.toCheck.map { it.label })
+    }
+
+    @Test
     fun aSmallModelKeepsEightBits() {
         val variants = listOf(
             GgufVariant("Q8_0", listOf(HfFile("m-q8_0.gguf", 531_000_000, null))),
@@ -132,9 +143,13 @@ class VariantsTest {
     @Test
     fun repoSupportFromHubMetadata() {
         assertEquals(ModelSupport.SUPPORTED, repoSupport(HfGguf(1_543_714_304, "qwen2", 32768, QWEN), "bartowski/Qwen2.5-1.5B-Instruct-GGUF").support)
+        // Qwen3 is a family the engine runs; this repository's template is one it does not render.
         val qwen3 = repoSupport(HfGguf(8_190_735_360, "qwen3", 40960, "{{ x }}"), "unsloth/Qwen3-8B-GGUF")
         assertEquals(ModelSupport.UNSUPPORTED, qwen3.support)
-        assertTrue(qwen3.reason!!.contains("qwen3"))
+        assertTrue(qwen3.reason!!.contains("chat template"))
+        val unknown = repoSupport(HfGguf(1_000_000, "phi3", 4096, null), "x/phi3")
+        assertEquals(ModelSupport.UNSUPPORTED, unknown.support)
+        assertTrue(unknown.reason!!.contains("phi3"))
         assertEquals(ModelSupport.EXPERIMENTAL, repoSupport(null, "x/y").support)
         assertEquals("1.5B", paramsLabel(1_543_714_304))
         assertEquals("494M", paramsLabel(494_032_768))

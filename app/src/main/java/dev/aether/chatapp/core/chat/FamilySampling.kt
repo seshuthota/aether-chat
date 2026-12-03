@@ -34,8 +34,21 @@ object FamilySamplings {
     /** LFM3's generation_config.json; it reasons by default. */
     val LFM3 = FamilySampling(temperature = 0.1f, topP = 1.0f, topK = 50, repeatPenalty = 1.1f, thinksByDefault = true)
 
+    /** Gemma 3's generation_config.json. */
+    val GEMMA3 = FamilySampling(temperature = 1.0f, topP = 0.95f, topK = 64)
+
     /** Gemma 4's generation_config.json. */
     val GEMMA4 = FamilySampling(temperature = 1.0f, topP = 0.95f, topK = 64)
+
+    /**
+     * Qwen3's model card for thinking mode (temperature 0.6, top-p 0.95,
+     * top-k 20) and no repetition penalty; its template thinks by default.
+     * Qwen3.5 uses the same card.
+     */
+    val QWEN3 = FamilySampling(temperature = 0.6f, topP = 0.95f, topK = 20, thinksByDefault = true)
+
+    /** Llama 3.2's model card (temperature 0.6, top-p 0.9, no top-k). */
+    val LLAMA3 = FamilySampling(temperature = 0.6f, topP = 0.9f, topK = 0)
 
     /** Anything else: llama.cpp's defaults. */
     val OTHER = FamilySampling(temperature = 0.7f, topP = 0.9f, topK = 40, minP = 0.05f, repeatPenalty = 1.1f)
@@ -43,8 +56,11 @@ object FamilySamplings {
     fun of(architecture: String, family: String): FamilySampling = when {
         architecture.equals("lfm3", true) || family.contains("LFM3", true) -> LFM3
         architecture.equals("gemma4", true) || family.contains("Gemma 4", true) -> GEMMA4
+        architecture.equals("gemma3", true) || family.contains("Gemma 3", true) -> GEMMA3
         family.contains("SmolLM", true) -> SMOLLM2
         architecture.equals("qwen2", true) -> QWEN2
+        architecture.equals("qwen3", true) || architecture.equals("qwen35", true) -> QWEN3
+        architecture.equals("llama", true) -> LLAMA3
         else -> OTHER
     }
 }
@@ -85,10 +101,16 @@ fun replyBudget(maxTokens: Int, thinking: Int, family: FamilySampling, contextTo
         minOf(wanted, contextTokens)
     }
 
-/** What context planning keeps free before the prompt is measured. */
+/**
+ * What context planning keeps free before the prompt is measured. At most
+ * half the context: a budget as large as the context (Supra's 512 with a
+ * 512-token reply, or any budget plus [THINKING_ALLOWANCE] on a small
+ * context) would leave no room for even a short prompt. The reply itself
+ * still gets all the room the prompt leaves (ChatViewModel's budget).
+ */
 fun replyReserve(maxTokens: Int, thinking: Int, family: FamilySampling, contextTokens: Int): Int =
     if (maxTokens == UNLIMITED_MAX_TOKENS) {
         minOf(MIN_REPLY_TOKENS, contextTokens)
     } else {
-        replyBudget(maxTokens, thinking, family, contextTokens)
+        minOf(replyBudget(maxTokens, thinking, family, contextTokens), contextTokens / 2)
     }

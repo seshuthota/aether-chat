@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -102,6 +104,10 @@ fun ChatScreen(
         Toast.makeText(app, "Copied", Toast.LENGTH_SHORT).show()
     }
 
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.attach(uri)
+    }
+
     fun share() {
         val text = conversationAsMarkdown(state.title, state.systemPrompt, state.messages)
         val send = Intent(Intent.ACTION_SEND)
@@ -121,10 +127,8 @@ fun ChatScreen(
         actions = ChatActions(
             onInput = { input = it },
             onSend = {
-                if (input.isNotBlank()) {
-                    vm.send(input)
-                    input = ""
-                }
+                vm.send(input)
+                if (vm.state.value.streaming) input = ""
             },
             onSuggestion = vm::send,
             onStop = vm::stop,
@@ -143,6 +147,14 @@ fun ChatScreen(
             onCopy = ::copy,
             onRegenerate = vm::regenerate,
             onMessageMenu = { actionMessage = it },
+            onToggleWebSearch = vm::setWebSearch,
+            onToggleAgent = vm::setAgent,
+            onAcceptChange = vm::acceptChange,
+            onRejectChange = vm::rejectChange,
+            onAllowSearch = vm::allowSearch,
+            onDenySearch = vm::denySearch,
+            onAttach = { pickFile.launch(arrayOf("*/*")) },
+            onRemovePending = vm::removePending,
         ),
     )
 
@@ -239,6 +251,14 @@ data class ChatActions(
     val onCopy: (UiMessage) -> Unit = {},
     val onRegenerate: (Long) -> Unit = {},
     val onMessageMenu: (UiMessage) -> Unit = {},
+    val onToggleWebSearch: (Boolean) -> Unit = {},
+    val onToggleAgent: (Boolean) -> Unit = {},
+    val onAcceptChange: () -> Unit = {},
+    val onRejectChange: () -> Unit = {},
+    val onAllowSearch: () -> Unit = {},
+    val onDenySearch: () -> Unit = {},
+    val onAttach: () -> Unit = {},
+    val onRemovePending: (String) -> Unit = {},
 )
 
 @Composable
@@ -260,7 +280,7 @@ fun ChatContent(state: ChatUiState, engineState: EngineState, input: String, act
                 modifier = Modifier.padding(padding).fillMaxSize(),
             )
         } else {
-            MessageList(state, actions, Modifier.padding(padding).fillMaxSize())
+            MessageList(state, actions, Modifier.padding(padding).fillMaxSize(), live?.readingPrompt)
         }
     }
 }

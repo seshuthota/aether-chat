@@ -159,20 +159,22 @@ class GgufReader(private val source: GgufSource) {
         val backends = computeBackends(architecture, tensors)
 
         val notes = buildList {
-            if (architecture in CHATML_ARCHITECTURES && template == null) {
+            if (architecture in CHAT_ARCHITECTURES && template == null) {
                 add(BASE_MODEL_NOTE)
-            } else if (support == ModelSupport.EXPERIMENTAL && architecture != "qwen35") {
+            } else if (support == ModelSupport.EXPERIMENTAL && architecture in CHATML_ARCHITECTURES) {
                 add("Experimental: the engine renders this model's chat as plain ChatML, unchecked for this model.")
             }
-            if (support == ModelSupport.UNSUPPORTED && architecture in CHATML_ARCHITECTURES) {
+            if (support == ModelSupport.UNSUPPORTED && architecture in CHAT_ARCHITECTURES) {
                 add("The engine does not render this model's chat template.")
             }
-            if (architecture == "gemma4" && Backend.DSP !in backends) {
-                add("DSP is not available for Gemma 4.")
+            if (tensors.any { it.type == GgufTensorType.Q1_0 }) {
+                add("Q1_0 weights run on the CPU only.")
             }
             if (splitCount > 1) add("Split GGUF; the app loads one file.")
             if (backends.isEmpty()) add(unsupportedReason(tensors) ?: "The engine cannot load this file.")
-            if (architecture == "qwen35" && backends.isNotEmpty()) add("Qwen3.5 runs on the CPU only.")
+            if (architecture in CPU_ONLY_ARCHITECTURES && backends.isNotEmpty()) {
+                add("${familyLabel(architecture)} runs on the CPU only.")
+            }
         }
 
         return GgufInfo(
@@ -330,7 +332,7 @@ class GgufReader(private val source: GgufSource) {
 
         /** The [BASE_MODEL_NOTE] for [file], or null when it has a chat template or cannot be read. */
         fun baseModelNote(file: File): String? = runCatching { parse(file) }.getOrNull()
-            ?.takeIf { it.architecture in CHATML_ARCHITECTURES && !it.hasChatTemplate }
+            ?.takeIf { it.architecture in CHAT_ARCHITECTURES && !it.hasChatTemplate }
             ?.let { BASE_MODEL_NOTE }
 
         fun parse(file: File): GgufInfo = FileSource(file).use { GgufReader(it).read() }
@@ -339,34 +341,56 @@ class GgufReader(private val source: GgufSource) {
 
         fun familyLabel(architecture: String): String = when (architecture) {
             "qwen2" -> "Qwen2"
-            "lfm3" -> "LFM3"
-            "gemma4" -> "Gemma 4"
+            "qwen3" -> "Qwen3"
             "qwen35" -> "Qwen3.5"
+            "lfm3" -> "LFM3"
+            "gemma3" -> "Gemma 3"
+            "gemma4" -> "Gemma 4"
             "llama" -> "Llama"
             else -> architecture.ifBlank { "Unknown" }
         }
 
         /** Architectures the engine chats with in ChatML. */
-        val CHATML_ARCHITECTURES = setOf("qwen2", "llama")
+        val CHATML_ARCHITECTURES = setOf("qwen2", "qwen3", "qwen35", "llama")
+
+        /** Architectures whose chat template the engine reads from the file. */
+        val CHAT_ARCHITECTURES = CHATML_ARCHITECTURES + setOf("lfm3", "gemma3", "gemma4")
+
+        /** Families the engine has no GPU or DSP path for yet. */
+        val CPU_ONLY_ARCHITECTURES = setOf("qwen3", "qwen35")
 
         /**
-         * How well the engine's chat templates cover a model. LFM3 and Gemma 4
-         * have their own. qwen2 and llama models get ChatML with the default
-         * system message their [template] names (the engine reads it from the
-         * GGUF): checked against Hugging Face for Qwen2.5 and SmolLM2, unchecked
-         * for other ChatML fine-tunes, and refused for any other template
-         * (Llama 3's, DeepSeek's), which the engine does not render.
+         * How well the engine's chat templates cover a model. LFM3, Gemma 3
+         * and Gemma 4 have their own. Qwen2.5, Qwen3 and Qwen3.5 use ChatML
+         * with the default system message their [template] names (the engine
+         * reads it from the GGUF), and Llama files use either ChatML
+         * (SmolLM2) or Llama 3's header template. Checked against Hugging
+         * Face for Qwen2.5, Qwen3, SmolLM2 and Llama 3; unchecked for other
+         * fine-tunes, and refused for a template the engine does not render.
          */
         fun supportFor(architecture: String, name: String, template: String?): ModelSupport = when (architecture) {
-            "lfm3", "gemma4" -> ModelSupport.SUPPORTED
-            // Rendered with its own template on the CPU; not checked on the phone yet.
-            "qwen35" -> ModelSupport.EXPERIMENTAL
-            in CHATML_ARCHITECTURES -> when {
-                template != null && !template.contains("<|im_start|>") -> ModelSupport.UNSUPPORTED
-                architecture == "qwen2" && template?.contains("You are Qwen, created by Alibaba Cloud") == true ->
-                    ModelSupport.SUPPORTED
-                architecture == "llama" && name.contains("smollm", ignoreCase = true) && template != null ->
-                    ModelSupport.SUPPORTED
+            "lfm3", "gemma3", "gemma4" -> ModelSupport.SUPPORTED
+            "qwen35" -> when {
+                template == null -> ModelSupport.EXPERIMENTAL
+                template.contains("<|im_start|>") -> ModelSupport.SUPPORTED
+                else -> ModelSupport.UNSUPPORTED
+            }
+            "qwen2" -> when {
+                template == null -> ModelSupport.EXPERIMENTAL
+                !template.contains("<|im_start|>") -> ModelSupport.UNSUPPORTED
+                template.contains("You are Qwen, created by Alibaba Cloud") -> ModelSupport.SUPPORTED
+                else -> ModelSupport.EXPERIMENTAL
+            }
+            "qwen3" -> when {
+                template == null -> ModelSupport.EXPERIMENTAL
+                template.contains("<|im_start|>") -> ModelSupport.SUPPORTED
+                else -> ModelSupport.UNSUPPORTED
+            }
+            "llama" -> when {
+                template == null -> ModelSupport.EXPERIMENTAL
+                template.contains("<|start_header_id|>") -> ModelSupport.SUPPORTED
+                !template.contains("<|im_start|>") -> ModelSupport.UNSUPPORTED
+                name.contains("smollm", ignoreCase = true) -> ModelSupport.SUPPORTED
                 else -> ModelSupport.EXPERIMENTAL
             }
             else -> ModelSupport.UNSUPPORTED
@@ -390,6 +414,8 @@ class GgufReader(private val source: GgufSource) {
             17 -> "Q5_K_M"
             18 -> "Q6_K"
             32 -> "BF16"
+            40 -> "Q1_0"
+            41 -> "Q2_0"
             else -> if (fileType >= 0) "type $fileType" else "?"
         }
 
@@ -406,8 +432,9 @@ class GgufReader(private val source: GgufSource) {
             val cpu = tensors.all { runsOnCpu(it) }
             val matrices = tensors.filter { it.dims.size >= 2 }
             val quantizedMatrices = matrices.isNotEmpty() && matrices.all { fitsDevice(it) }
-            // Qwen3.5's linear-attention layers have a CPU path only.
-            val gpu = cpu && quantizedMatrices && architecture != "qwen35"
+            // Qwen3's per-head q/k norms and Qwen3.5's linear-attention
+            // layers have a CPU path only.
+            val gpu = cpu && quantizedMatrices && architecture !in CPU_ONLY_ARCHITECTURES
             return buildSet {
                 if (cpu) add(Backend.CPU)
                 if (gpu) {
@@ -483,6 +510,8 @@ class GgufReader(private val source: GgufSource) {
             GgufTensorType.Q5_0,
             GgufTensorType.Q4_K,
             GgufTensorType.Q6_K,
+            // Bonsai's 1-bit matrices: CPU only until the device kernels land.
+            GgufTensorType.Q1_0,
         )
 
         private val MATRIX_TYPES = setOf(

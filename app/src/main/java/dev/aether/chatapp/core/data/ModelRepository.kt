@@ -256,8 +256,9 @@ class ModelRepository(
          * re-reads the stored models' headers and rewrites their backend sets.
          * 2: Gemma 4's per-layer matrices no longer keep GPU/DSP off, and its
          * DSP path is available.
+         * 3: Q1_0 (Bonsai) matrices load on the CPU.
          */
-        const val BACKENDS_RULE_VERSION = 2
+        const val BACKENDS_RULE_VERSION = 3
     }
 }
 

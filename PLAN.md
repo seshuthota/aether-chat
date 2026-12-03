@@ -35,7 +35,8 @@ below are quoted from that tree; re-check them when the engine moves.
 
 **Out (for now):**
 
-- Images, audio, tool calls, RAG / documents. The engine is text only.
+- Images, audio, tool calls, RAG / documents. The engine runs LFM3-VL,
+  LFM3-Audio, Whisper and Qwen3-TTS, but the app is text chat for now.
 - Running models the engine does not support (section 7.4 filters them).
 - A server mode or an API for other apps.
 - Play Store publishing. The app is sideloaded (`adb install`) until
@@ -712,7 +713,7 @@ place; a real signing key and the full manual checklist are pending.**
 The release reads an optional `keystore.properties` (kept out of the repo)
 and falls back to debug signing without it.
 
-- [x] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR. Pinned at `0491ca8` (2026-11-09), then `f6aea50` (2026-11-10: Q4_K and Q6_K lookup tables).
+- [x] Pin the engine (`scripts/pin-engine.sh` with `vulkan hexagon`) at a reviewed engine commit; or, if E6 has landed, the published AAR. Pinned at `0491ca8` (2026-11-09), `f6aea50` (2026-11-10: Q4_K and Q6_K lookup tables), `accd54d` (2026-11-22: Llama 3.2, Qwen3, Gemma 3, 1-bit Q1_0, new chat templates), then `f8ec824` (2026-11-25: image and audio LMs on the GPU and DSP; the app is still text only).
 - [ ] Release build: R8 on, a signing key of seshu's (kept out of the repo), version code / name. **R8 and versioning done; the signing key is open.**
 - [ ] Run `docs/manual-checks.md` in full on the release build.
 - [x] `README.md`: what the app is, how to build both ways, where models come from, the engine version it ships. First version 2026-11-09, with the llama.cpp comparison for Qwen2.5 0.5B; the other models' rows wait for `scripts/bench-vs-llama.sh`.

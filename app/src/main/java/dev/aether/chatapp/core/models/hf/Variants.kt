@@ -34,7 +34,7 @@ object Quant {
     // A quantization label between separators (-, _, . or a folder), as
     // bartowski, unsloth, TheBloke and the official repos name their files.
     private val LABEL = Regex(
-        """(?i)(?:^|[-._/])((?:UD-)?(?:IQ[1-4]_(?:XXS|XS|NL|S|M)|Q[2-8]_K(?:_(?:XXL|XL|S|M|L))?|Q[4-8]_[01](?:_[48]_[48])?|BF16|FP16|F16|F32|MXFP4|TQ[12]_0))(?=$|[-._/])""",
+        """(?i)(?:^|[-._/])((?:UD-)?(?:IQ[1-4]_(?:XXS|XS|NL|S|M)|Q[2-8]_K(?:_(?:XXL|XL|S|M|L))?|Q[12]_0|Q[4-8]_[01](?:_[48]_[48])?|BF16|FP16|F16|F32|MXFP4|TQ[12]_0))(?=$|[-._/])""",
     )
     private val SPLIT = Regex("""-\d{5}-of-(\d{5})\.gguf$""", RegexOption.IGNORE_CASE)
 
@@ -57,6 +57,7 @@ object Quant {
             base.startsWith("Q4") || base.startsWith("IQ4") || base == "MXFP4" -> Triple(4.5, 3, "Small, a little quality lost")
             base.startsWith("Q3") || base.startsWith("IQ3") -> Triple(3.6, 2, "Smaller, noticeably weaker")
             base.startsWith("Q2") || base.startsWith("IQ2") -> Triple(2.8, 1, "Tiny, much weaker")
+            base == "Q1_0" -> Triple(1.13, 1, "One bit a weight: smallest, much weaker")
             else -> Triple(2.0, 1, "Extremely compressed, much weaker")
         }
         val (prediction, reason) = predict(label, base)
@@ -66,8 +67,11 @@ object Quant {
     /** The engine runs F32/F16/BF16, Q8_0, Q6_K, Q5_0, Q4_0 and Q4_K (with Q6_K); not Q5_K, Q4_1, Q3/Q2_K or the IQ formats. */
     private fun predict(label: String, base: String): Pair<Prediction, String?> = when {
         label.startsWith("UD-") -> Prediction.UNKNOWN to null // dynamic mixes: only the header tells
+        base == "Q1_0" -> Prediction.LIKELY to null // CPU only
         base in setOf("F32", "F16", "BF16", "Q8_0", "Q6_K", "Q6_K_L", "Q5_0", "Q4_0", "Q4_K_M", "Q4_K_L") ->
             Prediction.LIKELY to null
+        base == "Q2_0" ->
+            Prediction.WONT_RUN to "Q2_0 is ternary; the engine has no Q2_0 kernels yet."
         base == "Q4_K_S" || base.startsWith("Q5_K") ->
             Prediction.WONT_RUN to "Its layers use Q5_K, which the engine cannot run yet."
         base.startsWith("IQ") || base.startsWith("TQ") || base == "MXFP4" ->
@@ -201,7 +205,7 @@ fun recommend(variants: List<GgufVariant>, totalRamBytes: Long, checked: Map<Str
         .filter { it.label != null && it.runs(checked[it.key]) != Prediction.WONT_RUN }
         .minByOrNull { it.sizeBytes }
         ?.takeIf { it != recommended }
-    val toCheck = listOfNotNull(recommended, bestQuality, smallest).filter { it.key !in checked }
+    val toCheck = listOfNotNull(recommended, bestQuality, smallest).distinctBy { it.key }.filter { it.key !in checked }
     return Recommendation(recommended, why, bestQuality, smallest, toCheck)
 }
 
@@ -213,14 +217,16 @@ fun repoSupport(gguf: HfGguf?, repoId: String): RepoSupport {
     val support = GgufReader.supportFor(arch, repoId, gguf.chatTemplate)
     val reason = when {
         support != ModelSupport.UNSUPPORTED -> when {
+            arch == "qwen3" -> "Qwen3 runs on the CPU only; it thinks by default."
             arch == "qwen35" -> "Qwen3.5 runs on the CPU only."
-            arch in GgufReader.CHATML_ARCHITECTURES && gguf.chatTemplate == null ->
+            arch in GgufReader.CHAT_ARCHITECTURES && gguf.chatTemplate == null ->
                 "No chat template: a base model, which continues text rather than answers."
             support == ModelSupport.EXPERIMENTAL -> "Chats in plain ChatML; not checked for this model."
             else -> null
         }
-        arch in GgufReader.CHATML_ARCHITECTURES -> "The engine does not render this model's chat template yet."
-        else -> "The engine does not run the $arch architecture yet. It runs Qwen2.5, SmolLM2, LFM3, Gemma 4 and Qwen3.5."
+        arch in GgufReader.CHAT_ARCHITECTURES -> "The engine does not render this model's chat template yet."
+        else -> "The engine does not run the $arch architecture yet. It runs Qwen2.5, Qwen3, Qwen3.5, SmolLM2, " +
+            "Llama 3.2, LFM3, Gemma 3 and Gemma 4."
     }
     return RepoSupport(support, reason)
 }

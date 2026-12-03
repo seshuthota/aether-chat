@@ -74,9 +74,87 @@
       "file": "gemma-4-E2B-it-Q4_0.gguf",
       "size": 2841481184,
       "sha256": "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
-      "backends": ["cpu", "gpu"],
+      "backends": ["cpu", "gpu", "dsp"],
       "context": 131072,
-      "notes": "Large; DSP is not available for Gemma 4"
+      "notes": "Large; runs on every backend"
+    },
+    {
+      "id": "gemma-3-270m-it-q8_0",
+      "name": "Gemma 3 270M Instruct",
+      "family": "Gemma 3",
+      "repo": "unsloth/gemma-3-270m-it-GGUF",
+      "revision": "c90975dbd40c0c7b275fefaae758c3415c906238",
+      "file": "gemma-3-270m-it-Q8_0.gguf",
+      "size": 291546144,
+      "sha256": "d156a5159f2f79c1b1d53c7c1cc20f1ff28ab8d00f17a292620aad13399b9698",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 32768,
+      "notes": "Q8_0 because it is the file the engine measured"
+    },
+    {
+      "id": "qwen3-0.6b-q4_k_m",
+      "name": "Qwen3 0.6B",
+      "family": "Qwen3",
+      "repo": "unsloth/Qwen3-0.6B-GGUF",
+      "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+      "file": "Qwen3-0.6B-Q4_K_M.gguf",
+      "size": 396705472,
+      "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+      "backends": ["cpu"],
+      "context": 40960,
+      "notes": "Thinks by default; runs on the CPU only"
+    },
+    {
+      "id": "bonsai-1.7b-q1_0",
+      "name": "Bonsai 1.7B",
+      "family": "Qwen3",
+      "repo": "prism-ml/Bonsai-1.7B-gguf",
+      "revision": "210a9e99f79cb184909d49595906526eb2b3dd9a",
+      "file": "Bonsai-1.7B-Q1_0.gguf",
+      "size": 248302272,
+      "sha256": "3d7c6c90dd98717a203adb22d5eacd2581850e40aa5327e144b97766cae5f7e3",
+      "backends": ["cpu"],
+      "context": 32768,
+      "notes": "1-bit Q1_0 weights on the CPU"
+    },
+    {
+      "id": "llama-3.2-1b-instruct-q4_k_m",
+      "name": "Llama 3.2 1B Instruct",
+      "family": "Llama",
+      "repo": "unsloth/Llama-3.2-1B-Instruct-GGUF",
+      "revision": "b69aef112e9f895e6f98d7ae0949f72ff09aa401",
+      "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "size": 807694368,
+      "sha256": "3f5a22426976ab26cfe84dba63c1d08391717abb1af893e10f1b2968d862dcc1",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 131072,
+      "notes": "Llama 3's own chat template"
+    },
+    {
+      "id": "gemma-3-1b-it-q8_0",
+      "name": "Gemma 3 1B Instruct",
+      "family": "Gemma 3",
+      "repo": "unsloth/gemma-3-1b-it-GGUF",
+      "revision": "f0b45be0aac41bd6a100a4b5734cad5f67255bfb",
+      "file": "gemma-3-1b-it-Q8_0.gguf",
+      "size": 1069306400,
+      "sha256": "616dfb049ad14288d971d96f5ca4953fdebbf1e3cd407ad159f3bfd47090201d",
+      "backends": ["cpu", "gpu", "dsp"],
+      "context": 32768,
+      "notes": "Q8_0 because it is the file the engine measured"
+    },
+    {
+      "id": "qwen3-1.7b-q4_k_m",
+      "name": "Qwen3 1.7B",
+      "family": "Qwen3",
+      "repo": "unsloth/Qwen3-1.7B-GGUF",
+      "revision": "d7f544eead698dbd1f15126ef60b45a1e1933222",
+      "file": "Qwen3-1.7B-Q4_K_M.gguf",
+      "size": 1107409472,
+      "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+      "backends": ["cpu"],
+      "context": 40960,
+      "notes": "Thinks by default; runs on the CPU only"
     }
   ]
 }

@@ -36,6 +36,13 @@
 
         <!-- Keeps a reply going in the background (ReplyService). On-device
              inference fits none of the typed foreground services. -->
+        <!-- Scripts from the model. No permissions of its own, and the only
+             way in is the binder the chat binds. -->
+        <service
+            android:name=".core.agent.CodeSandboxService"
+            android:exported="false"
+            android:isolatedProcess="true" />
+
         <service
             android:name=".core.engine.ReplyService"
             android:exported="false"

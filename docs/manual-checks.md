@@ -83,6 +83,22 @@ with the R8 release. Record the SoC temperature before speed checks.
       the clear button brings the dated list back; opening a result ends
       the search. `ChatSearchDaoTest` covers the query itself.
 
+## Agent tools and math (2026-12-03)
+
+The tools and web search landed with unit tests (`AgentTest`,
+`NativeToolsTest`) and device tests (`SearchSandboxDeviceTest`,
+`EngineApiDeviceTest`), all passing on the iQOO 13 on 2026-12-03. Not yet
+checked by hand in a real chat:
+
+- [ ] run_code: ask for something that needs a script; the code runs in
+      the sandbox and the result comes back into the reply.
+- [ ] Web search: the Allow/Deny card shows before a search; Deny stops
+      it cleanly, Allow runs it with the Tavily key.
+- [ ] Stop during a search ends it, and the next turn works.
+- [ ] Tool results are collapsed by default and expand on tap.
+- [ ] Math: inline and display formulas render in replies, in light and
+      dark theme, and while streaming.
+
 ## Settings
 
 - [ ] Backend CPU/GPU/DSP: each loads and replies; a backend that refuses

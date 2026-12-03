@@ -3,9 +3,12 @@ package dev.aether.chatapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
@@ -31,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -79,7 +86,16 @@ internal fun Composer(state: ChatUiState, engineState: EngineState, live: LiveRe
         if (state.showStats && state.model != null) {
             StatsPanel(state, engineState, live, onMinimize = actions.onMinimizeStats)
         }
-        val canSend = input.isNotBlank() && state.model != null
+        state.pendingChange?.let { change ->
+            ChangeCard(change, onAccept = actions.onAcceptChange, onReject = actions.onRejectChange)
+        }
+        state.pendingSearch?.let { query ->
+            SearchCard(query, onAllow = actions.onAllowSearch, onDeny = actions.onDenySearch)
+        }
+        if (state.model != null) {
+            ToolRow(state, actions)
+        }
+        val canSend = (input.isNotBlank() || state.pendingFiles.isNotEmpty()) && state.model != null
         Row(
             Modifier
                 .fillMaxWidth()
@@ -141,6 +157,151 @@ internal fun Composer(state: ChatUiState, engineState: EngineState, live: LiveRe
     }
 }
 
+
+@Composable
+private fun ToolRow(state: ChatUiState, actions: ChatActions) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        ToolChip(
+            label = "Agent",
+            selected = state.agent,
+            icon = Icons.Outlined.SmartToy,
+            enabled = !state.streaming,
+            onClick = { actions.onToggleAgent(!state.agent) },
+        )
+        Spacer(Modifier.width(8.dp))
+        ToolChip(
+            label = "Web search",
+            selected = state.webSearch,
+            icon = Icons.Outlined.Language,
+            enabled = !state.streaming,
+            onClick = { actions.onToggleWebSearch(!state.webSearch) },
+        )
+        Spacer(Modifier.width(8.dp))
+        ToolChip(
+            label = "Attach",
+            selected = false,
+            icon = Icons.Outlined.AttachFile,
+            enabled = !state.streaming && state.pendingFiles.size < 4,
+            onClick = actions.onAttach,
+        )
+        state.pendingFiles.forEach { file ->
+            Spacer(Modifier.width(8.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(start = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(file.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                IconButton(onClick = { actions.onRemovePending(file.path) }, enabled = !state.streaming, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, "Remove ${file.name}", Modifier.size(16.dp))
+                }
+            }
+        }
+        }
+        if (state.agent || state.webSearch) {
+            Text(
+                if (state.tavily) "Search uses Tavily. The query leaves the phone."
+                else "Search uses public instances. The query leaves the phone.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChangeCard(change: dev.aether.chatapp.core.agent.ChangePreview, onAccept: () -> Unit, onReject: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            if (change.creating) "Create ${change.name}" else "Change ${change.name}",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text(
+            change.diff,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .height(160.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onReject) { Text("Reject") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onAccept) { Text("Accept") }
+        }
+    }
+}
+
+@Composable
+private fun SearchCard(query: String, onAllow: () -> Unit, onDeny: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text("Allow this web search?", style = MaterialTheme.typography.labelLarge)
+        Text(
+            query,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Text(
+            "A file was read or code ran in this turn. The query would leave the phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onDeny) { Text("Deny") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onAllow) { Text("Allow") }
+        }
+    }
+}
+
+@Composable
+private fun ToolChip(
+    label: String,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val background = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
+    val foreground = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(background)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(16.dp), tint = foreground.copy(alpha = if (enabled) 1f else 0.4f))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = foreground.copy(alpha = if (enabled) 1f else 0.4f))
+    }
+}
 
 // --- Stats panel --------------------------------------------------------------
 

@@ -16,3 +16,7 @@
 -keepclasseswithmembers class dev.aether.chatapp.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Rhino loads its own classes by name. The code sandbox is a separate process.
+-keep class org.mozilla.javascript.** { *; }
+-keep class dev.aether.chatapp.core.agent.CodeSandboxService { *; }

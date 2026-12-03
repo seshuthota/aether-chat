@@ -33,6 +33,26 @@ class AppSettingsStore(context: Context) {
         data.edit { it[MINIMIZE_STATS] = value }
     }
 
+    /**
+     * Web search for the agent's tool. Off until the user turns it on:
+     * a query and the pages' titles leave the phone.
+     */
+    val allowWebSearch: Flow<Boolean> = data.data.map { it[ALLOW_WEB_SEARCH] ?: false }
+
+    suspend fun setAllowWebSearch(value: Boolean) {
+        data.edit { it[ALLOW_WEB_SEARCH] = value }
+    }
+
+    /**
+     * The rest of the agent: list, read, write, edit and run code.
+     * Writes wait for an accepted diff. Off until the user turns it on.
+     */
+    val agent: Flow<Boolean> = data.data.map { it[AGENT] ?: false }
+
+    suspend fun setAgent(value: Boolean) {
+        data.edit { it[AGENT] = value }
+    }
+
     /** The backend rules the stored model rows were computed with (ModelRepository.BACKENDS_RULE_VERSION). */
     val backendsRules: Flow<Int> = data.data.map { it[BACKENDS_RULES] ?: 0 }
 
@@ -44,6 +64,8 @@ class AppSettingsStore(context: Context) {
         val ALLOW_MOBILE = booleanPreferencesKey("allow_mobile_downloads")
         val SHOW_STATS = booleanPreferencesKey("show_chat_stats")
         val MINIMIZE_STATS = booleanPreferencesKey("minimize_chat_stats")
+        val ALLOW_WEB_SEARCH = booleanPreferencesKey("allow_web_search")
+        val AGENT = booleanPreferencesKey("agent_tools")
         val BACKENDS_RULES = intPreferencesKey("model_backends_rules")
     }
 }

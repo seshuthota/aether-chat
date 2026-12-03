@@ -2,10 +2,42 @@ package dev.aether.chatapp.ui
 
 import android.app.ActivityManager
 import android.app.Application
+import android.net.Uri
 import android.os.Debug
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.aether.chatapp.AetherChatApp
+import dev.aether.chatapp.BuildConfig
+import dev.aether.chatapp.core.agent.AgentTools
+import dev.aether.chatapp.core.agent.AttachedFile
+import dev.aether.chatapp.core.agent.ChangePreview
+import dev.aether.chatapp.core.agent.FileChange
+import dev.aether.chatapp.core.agent.FileResult
+import dev.aether.chatapp.core.agent.MAX_TOOL_STEPS
+import dev.aether.chatapp.core.agent.PendingFile
+import dev.aether.chatapp.core.agent.TOOL_READ_FILE
+import dev.aether.chatapp.core.agent.TOOL_RUN_CODE
+import dev.aether.chatapp.core.agent.TOOL_WEB_SEARCH
+import dev.aether.chatapp.core.agent.ToolCall
+import dev.aether.chatapp.core.agent.ToolStep
+import dev.aether.chatapp.core.agent.isToolResult
+import dev.aether.chatapp.core.agent.callsFromReply
+import dev.aether.chatapp.core.agent.looksLikeToolDraft
+import dev.aether.chatapp.core.agent.messagesJson
+import dev.aether.chatapp.core.agent.nativeToolInstructions
+import dev.aether.chatapp.core.agent.storedCall
+import dev.aether.chatapp.core.agent.toolsJson
+import dev.aether.chatapp.core.agent.parseToolCall
+import dev.aether.chatapp.core.agent.readAttachedText
+import dev.aether.chatapp.core.agent.safeName
+import dev.aether.chatapp.core.agent.toolInstructions
+import dev.aether.chatapp.core.agent.toolResultMessage
+import dev.aether.chatapp.core.agent.toolStatus
+import dev.aether.chatapp.core.agent.toolStepsUsed
+import dev.aether.chatapp.core.agent.fileTextInContext
+import dev.aether.chatapp.core.agent.unifiedDiff
+import dev.aether.chatapp.core.agent.uniqueName
 import dev.aether.chatapp.core.chat.ChatMessage
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
@@ -32,7 +64,9 @@ import dev.aether.chatapp.core.engine.LoadOpts
 import dev.aether.chatapp.core.engine.Sampling
 import dev.aether.chatapp.core.models.gguf.GgufReader
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -68,6 +102,20 @@ data class ChatUiState(
     val totalRamBytes: Long = 0,
     /** The prompt's tokens (reused ones included) of the reply being written. */
     val livePromptTokens: Int? = null,
+    /** Web search for the tool loop. Off until the user turns it on. */
+    val webSearch: Boolean = false,
+    /** List, read, write, edit and run code. Writes wait for [pendingChange]. */
+    val agent: Boolean = false,
+    /** A file change waiting for Accept or Reject. */
+    val pendingChange: ChangePreview? = null,
+    /** A search waiting for Allow or Deny, with its exact query. */
+    val pendingSearch: String? = null,
+    /** Files chosen for the next message, not saved yet. */
+    val pendingFiles: List<PendingFile> = emptyList(),
+    /** Files already attached to messages in this chat. */
+    val attachments: List<AttachedFile> = emptyList(),
+    /** The build carries a Tavily key, so search does not use public instances. */
+    val tavily: Boolean = false,
 )
 
 class ChatViewModel(
@@ -79,13 +127,17 @@ class ChatViewModel(
     private val conversations = container.conversations
     private val models = container.models
 
-    private val _state = MutableStateFlow(ChatUiState(conversationId))
+    private val _state = MutableStateFlow(
+        ChatUiState(conversationId, tavily = BuildConfig.TAVILY_API_KEY.isNotBlank()),
+    )
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
     val engineState: StateFlow<EngineState> = engine.state
     val live: StateFlow<LiveReply?> = engine.live
 
     private var chatJob: Job? = null
     private var turn = 0L
+    private val userStop = AtomicBoolean(false)
+    private var decision: CompletableDeferred<Boolean>? = null
 
     init {
         viewModelScope.launch {
@@ -123,6 +175,20 @@ class ChatViewModel(
             }
         }
         viewModelScope.launch {
+            container.appSettings.allowWebSearch.collect { enabled ->
+                _state.update { it.copy(webSearch = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            container.appSettings.agent.collect { enabled ->
+                _state.update { it.copy(agent = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            val files = withContext(Dispatchers.IO) { container.attachments.list(conversationId) }
+            _state.update { it.copy(attachments = files) }
+        }
+        viewModelScope.launch {
             val total = runCatching {
                 ActivityManager.MemoryInfo().also { application.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
             }.getOrDefault(0L)
@@ -155,18 +221,75 @@ class ChatViewModel(
 
     fun send(text: String) {
         val clean = text.trim()
-        if (clean.isEmpty() || _state.value.streaming) return
-        startTurn(clean, addUser = true)
+        if (_state.value.streaming) return
+        if (clean.isEmpty() && _state.value.pendingFiles.isEmpty()) return
+        startTurn(clean.ifEmpty { "Look at the attached files." }, addUser = true)
     }
 
-    fun stop() = engine.stop()
+    fun stop() {
+        userStop.set(true)
+        decision?.complete(false)
+        // A blocking search would otherwise keep running until it answers.
+        container.webSearch.cancel()
+        engine.stop()
+    }
+
+    fun setWebSearch(enabled: Boolean) {
+        viewModelScope.launch { runCatching { container.appSettings.setAllowWebSearch(enabled) } }
+    }
+
+    fun setAgent(enabled: Boolean) {
+        viewModelScope.launch { runCatching { container.appSettings.setAgent(enabled) } }
+    }
+
+    fun acceptChange() {
+        decision?.complete(true)
+    }
+
+    fun rejectChange() {
+        decision?.complete(false)
+    }
+
+    fun allowSearch() {
+        decision?.complete(true)
+    }
+
+    fun denySearch() {
+        decision?.complete(false)
+    }
+
+    /** Copies a document the user picked into the next message. Text only, capped. */
+    fun attach(uri: Uri) {
+        if (_state.value.streaming) return
+        if (_state.value.pendingFiles.size >= 4) {
+            _state.update { it.copy(notice = "You can attach up to 4 files.") }
+            return
+        }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { copyPickedFile(uri) }
+            if (saved == null) {
+                _state.update { it.copy(notice = "Could not read that file.") }
+            } else {
+                _state.update { it.copy(pendingFiles = it.pendingFiles + saved, notice = null) }
+            }
+        }
+    }
+
+    fun removePending(path: String) {
+        val file = _state.value.pendingFiles.firstOrNull { it.path == path } ?: return
+        _state.update { it.copy(pendingFiles = it.pendingFiles.filterNot { pending -> pending.path == path }) }
+        viewModelScope.launch(Dispatchers.IO) { File(file.path).delete() }
+    }
 
     fun regenerate(messageId: Long) {
         if (_state.value.streaming) return
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         if (message.role != ChatRole.ASSISTANT) return
         viewModelScope.launch {
+            val removed = _state.value.messages.filter { it.position >= message.position }
             conversations.deleteFrom(conversationId, message.position)
+            removed.forEach { container.attachments.removeMessage(conversationId, it.id) }
+            _state.update { it.copy(attachments = it.attachments.filterNot { file -> file.messageId in removed.map { row -> row.id } }) }
             val lastUser = conversations.lastUser(conversationId) ?: return@launch
             _state.update { current ->
                 current.copy(messages = current.messages.filter { it.position < message.position })
@@ -183,12 +306,15 @@ class ChatViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             conversations.updateContent(messageId, clean)
+            val removed = _state.value.messages.filter { it.position > message.position }
             conversations.deleteFrom(conversationId, message.position + 1)
+            removed.forEach { container.attachments.removeMessage(conversationId, it.id) }
             _state.update { current ->
                 current.copy(
                     messages = current.messages
                         .filter { it.position <= message.position }
                         .map { if (it.id == messageId) it.copy(content = clean) else it },
+                    attachments = current.attachments.filterNot { file -> file.messageId in removed.map { row -> row.id } },
                 )
             }
             startTurn(clean, addUser = false)
@@ -199,7 +325,13 @@ class ChatViewModel(
         if (_state.value.streaming) return
         viewModelScope.launch {
             conversations.deleteMessage(messageId)
-            _state.update { current -> current.copy(messages = current.messages.filterNot { it.id == messageId }) }
+            container.attachments.removeMessage(conversationId, messageId)
+            _state.update { current ->
+                current.copy(
+                    messages = current.messages.filterNot { it.id == messageId },
+                    attachments = current.attachments.filterNot { it.messageId == messageId },
+                )
+            }
         }
     }
 
@@ -304,6 +436,37 @@ class ChatViewModel(
         _state.update { it.copy(notice = null) }
     }
 
+    /** Copies the picked document into the cache, at most 256 KB. */
+    private fun copyPickedFile(uri: Uri): PendingFile? {
+        val resolver = getApplication<Application>().contentResolver
+        val display = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: uri.lastPathSegment ?: "file"
+        val taken = _state.value.pendingFiles.map { it.name }.toSet() + _state.value.attachments.map { it.name }
+        val name = uniqueName(display, taken)
+        val directory = File(getApplication<Application>().cacheDir, "agent-pending").apply { mkdirs() }
+        val dest = File(directory, "${System.nanoTime()}-${safeName(name)}")
+        val input = resolver.openInputStream(uri) ?: return null
+        input.use { source ->
+            dest.outputStream().use { out ->
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (total < MAX_ATTACHMENT_BYTES) {
+                    val read = source.read(buffer)
+                    if (read < 0) break
+                    val take = minOf(read, MAX_ATTACHMENT_BYTES - total)
+                    out.write(buffer, 0, take)
+                    total += take
+                }
+            }
+        }
+        if (dest.length() == 0L) {
+            dest.delete()
+            return null
+        }
+        return PendingFile(name, dest.absolutePath)
+    }
+
     private fun startTurn(text: String, addUser: Boolean) {
         val current = _state.value
         val model = current.model
@@ -312,6 +475,7 @@ class ChatViewModel(
             _state.update { it.copy(notice = "Pick a model first.") }
             return
         }
+        userStop.set(false)
         engine.resetStop()
         val myTurn = ++turn
         _state.update { it.copy(streaming = true, notice = null) }
@@ -328,18 +492,19 @@ class ChatViewModel(
                         MessageState.COMPLETE,
                         model.name,
                     )
+                    val pending = _state.value.pendingFiles
+                    val saved = withContext(Dispatchers.IO) {
+                        pending.map { file -> container.attachments.import(conversationId, user.id, file) }
+                    }
                     conversations.titleIfNew(conversationId, text)
-                    _state.update { it.copy(messages = it.messages + user.toUi()) }
+                    _state.update {
+                        it.copy(
+                            messages = it.messages + user.toUi(),
+                            pendingFiles = emptyList(),
+                            attachments = it.attachments + saved,
+                        )
+                    }
                 }
-                val assistant = conversations.append(
-                    conversationId,
-                    ChatRole.ASSISTANT,
-                    "",
-                    MessageState.STREAMING,
-                    model.name,
-                )
-                assistantId = assistant.id
-                _state.update { it.copy(messages = it.messages + assistant.toUi()) }
                 models.touch(model.path)
 
                 val backend = Backend.entries.firstOrNull { it.name == modelSettings.backend } ?: Backend.CPU
@@ -350,13 +515,11 @@ class ChatViewModel(
                 )
                 if (loaded.isFailure) {
                     val message = loaded.exceptionOrNull()?.message ?: "Could not load the model."
-                    conversations.finish(assistant.id, message, MessageState.ERROR, null, backend.name)
+                    val failed = conversations.append(conversationId, ChatRole.ASSISTANT, message, MessageState.ERROR, model.name)
                     finished = true
+                    assistantId = null
                     _state.update { state ->
-                        state.copy(
-                            notice = message,
-                            messages = replace(state.messages, assistant.id, message, MessageState.ERROR, null),
-                        )
+                        state.copy(notice = message, messages = state.messages + failed.toUi())
                     }
                     return@launch
                 }
@@ -379,128 +542,252 @@ class ChatViewModel(
                 val family = FamilySamplings.of(model.architecture, model.family)
                 val sampling = modelSettings.toSampling(model, family, context)
                 val reserve = replyReserve(modelSettings.maxTokens, modelSettings.thinking, family, context)
-                val body = conversationForEngine(_state.value.messages)
-                val plan = planContext(
-                    systemPrompt = _state.value.systemPrompt,
-                    messages = body,
-                    contextTokens = context,
-                    maxTokens = reserve,
-                ) { engine.promptLength(it) ?: 0 }
-                if (!plan.fits) {
-                    val message = "The last message is too long for the model's context " +
-                        "(${plan.promptTokens} + $reserve > $context)."
-                    conversations.finish(assistant.id, message, MessageState.ERROR, null, actualBackend.name)
-                    finished = true
-                    _state.update { state ->
-                        state.copy(
-                            notice = message,
-                            messages = replace(state.messages, assistant.id, message, MessageState.ERROR, null),
-                        )
-                    }
-                    return@launch
-                }
-                if (plan.droppedPairs > 0) {
-                    conversations.setTrimmed(conversationId, true)
-                    notices += "Older messages are out of the model's memory."
-                }
                 if (notices.isNotEmpty()) {
-                    _state.update {
-                        it.copy(
-                            notice = notices.joinToString(" ").trim(),
-                            trimmed = plan.droppedPairs > 0 || it.trimmed,
-                        )
-                    }
+                    _state.update { it.copy(notice = notices.joinToString(" ").trim()) }
                 }
 
-                var lastSave = 0L
-                _state.update { it.copy(livePromptTokens = plan.promptTokens) }
-                // The engine needs prompt + max_tokens to fit, so a fixed
-                // budget is capped and an unlimited one takes what is left.
-                val budget = minOf(sampling.maxTokens, context - plan.promptTokens).coerceAtLeast(1)
-                engine.chat(plan.messages, sampling.copy(maxTokens = budget)).collect { event ->
-                    when (event) {
-                        is ChatEvent.Text -> {
-                            assistantContent += event.text
-                            _state.update { state ->
-                                state.copy(
-                                    messages = replace(
-                                        state.messages,
-                                        assistant.id,
-                                        assistantContent,
-                                        MessageState.STREAMING,
-                                        null,
-                                    ),
-                                )
-                            }
-                            val now = System.currentTimeMillis()
-                            if (now - lastSave > 500) {
-                                lastSave = now
-                                conversations.updateContent(assistant.id, assistantContent)
-                            }
-                        }
+                // A regenerated turn keeps the tool calls it already used:
+                // tool results are ordinary user-role messages.
+                var toolsUsed = toolStepsUsed(_state.value.messages)
+                // A search after reading a file or running code could carry
+                // that text off the phone, so it waits for the user. Text read
+                // in an earlier turn is still in the model's context, so a
+                // regenerate or a later message waits too.
+                var dataWasRead = fileTextInContext(_state.value.messages)
+                agent@ while (true) {
+                    val assistant = conversations.append(
+                        conversationId,
+                        ChatRole.ASSISTANT,
+                        "",
+                        MessageState.STREAMING,
+                        model.name,
+                    )
+                    assistantId = assistant.id
+                    assistantContent = ""
+                    finished = false
+                    _state.update { it.copy(messages = it.messages + assistant.toUi()) }
 
-                        is ChatEvent.Done -> {
-                            if (assistantContent.isBlank() && event.stats.finish == FinishReason.LENGTH) {
-                                _state.update {
-                                    it.copy(
-                                        notice = "The model spent its whole reply budget reasoning. " +
-                                            "Raise the longest reply, or turn thinking off.",
+                    val fileNames = _state.value.attachments.map { it.name }.distinct()
+                    // A model whose template renders tools gets them through
+                    // the engine's tool calling; the others the TOOL lines.
+                    val toolList = if (info.info.tools) {
+                        toolsJson(_state.value.agent, _state.value.webSearch, fileNames.isNotEmpty())
+                    } else {
+                        null
+                    }
+                    val system = listOfNotNull(
+                        _state.value.systemPrompt?.takeIf { it.isNotBlank() },
+                        if (toolList != null) {
+                            nativeToolInstructions(fileNames)
+                        } else {
+                            toolInstructions(_state.value.agent, _state.value.webSearch, fileNames)
+                        },
+                    ).joinToString("\n\n").ifBlank { null }
+                    val toolTokens = toolList?.let { engine.toolsLength(it) } ?: 0
+                    val plan = planContext(
+                        systemPrompt = system,
+                        messages = conversationForEngine(_state.value.messages),
+                        contextTokens = context,
+                        maxTokens = reserve,
+                    ) { (engine.promptLength(it) ?: 0) + toolTokens }
+                    if (!plan.fits) {
+                        val message = "This message does not fit the model's context: it takes " +
+                            "${plan.promptTokens} tokens, and a reply needs at least $reserve of the $context. " +
+                            "Shorten it, or raise the context length in the chat settings."
+                        conversations.finish(assistant.id, message, MessageState.ERROR, null, actualBackend.name)
+                        finished = true
+                        _state.update { state ->
+                            state.copy(
+                                notice = message,
+                                messages = replace(state.messages, assistant.id, message, MessageState.ERROR, null),
+                            )
+                        }
+                        return@launch
+                    }
+                    if (plan.droppedPairs > 0) {
+                        conversations.setTrimmed(conversationId, true)
+                        _state.update { it.copy(trimmed = true, notice = "Older messages are out of the model's memory.") }
+                    }
+
+                    var lastSave = 0L
+                    _state.update { it.copy(livePromptTokens = plan.promptTokens) }
+                    val budget = minOf(sampling.maxTokens, context - plan.promptTokens).coerceAtLeast(1)
+                    var cancelled = false
+                    var failed = false
+                    var nativeCalls = emptyList<ToolCall>()
+                    val events = if (toolList != null) {
+                        engine.chatTools(messagesJson(plan.messages), toolList, sampling.copy(maxTokens = budget))
+                    } else {
+                        engine.chat(plan.messages, sampling.copy(maxTokens = budget))
+                    }
+                    events.collect { event ->
+                        when (event) {
+                            is ChatEvent.Text -> {
+                                assistantContent += event.text
+                                // The engine keeps call markup out of the text; only TOOL lines need hiding.
+                                val shown = if (toolList == null && looksLikeToolDraft(assistantContent)) "" else assistantContent
+                                _state.update { state ->
+                                    state.copy(
+                                        messages = replace(
+                                            state.messages,
+                                            assistant.id,
+                                            shown,
+                                            MessageState.STREAMING,
+                                            null,
+                                        ),
+                                    )
+                                }
+                                val now = System.currentTimeMillis()
+                                if (now - lastSave > 500 && shown.isNotEmpty()) {
+                                    lastSave = now
+                                    conversations.updateContent(assistant.id, assistantContent)
+                                }
+                            }
+
+                            is ChatEvent.Done -> {
+                                event.toolReply?.let { reply ->
+                                    val read = callsFromReply(reply)
+                                    nativeCalls = read.calls
+                                    // The call is saved as the message, as a TOOL line was;
+                                    // text before it is dropped, as before.
+                                    assistantContent = read.calls.firstOrNull()?.let(::storedCall)
+                                        ?: assistantContent.ifBlank { "The model tried to use a tool, but its call could not be read." }
+                                }
+                                if (assistantContent.isBlank() && event.stats.finish == FinishReason.LENGTH) {
+                                    _state.update {
+                                        it.copy(
+                                            notice = "The model spent its whole reply budget reasoning. " +
+                                                "Raise the longest reply, or turn thinking off.",
+                                        )
+                                    }
+                                }
+                                cancelled = event.stats.finish == FinishReason.CANCELLED
+                                val messageState = if (cancelled) MessageState.STOPPED else MessageState.COMPLETE
+                                conversations.finish(
+                                    assistant.id,
+                                    assistantContent,
+                                    messageState,
+                                    event.stats,
+                                    actualBackend.name,
+                                )
+                                finished = true
+                                _state.update { state ->
+                                    state.copy(
+                                        messages = replace(
+                                            state.messages,
+                                            assistant.id,
+                                            assistantContent,
+                                            messageState,
+                                            event.stats,
+                                            actualBackend.name,
+                                        ),
+                                    )
+                                }
+                                conversations.touch(conversationId)
+                            }
+
+                            is ChatEvent.Failed -> {
+                                val message = event.error.message ?: event.error.javaClass.simpleName
+                                val content = assistantContent.ifBlank { message }
+                                conversations.finish(assistant.id, content, MessageState.ERROR, null, actualBackend.name)
+                                finished = true
+                                failed = true
+                                _state.update { state ->
+                                    state.copy(
+                                        notice = message,
+                                        messages = replace(state.messages, assistant.id, content, MessageState.ERROR, null),
                                     )
                                 }
                             }
-                            val messageState = if (event.stats.finish == FinishReason.CANCELLED) {
-                                MessageState.STOPPED
-                            } else {
-                                MessageState.COMPLETE
-                            }
-                            conversations.finish(
-                                assistant.id,
-                                assistantContent,
-                                messageState,
-                                event.stats,
-                                actualBackend.name,
+                        }
+                    }
+                    if (failed || cancelled || userStop.get()) break
+                    val calls = if (toolList != null) nativeCalls else listOfNotNull(parseToolCall(assistantContent))
+                    if (calls.isEmpty()) break
+                    // Several calls in one reply run in order; each after the
+                    // first gets its own message, so every call sits right
+                    // before its result.
+                    for ((index, call) in calls.withIndex()) {
+                        var callId = assistant.id
+                        if (index > 0) {
+                            val next = conversations.append(
+                                conversationId,
+                                ChatRole.ASSISTANT,
+                                storedCall(call),
+                                MessageState.COMPLETE,
+                                model.name,
                             )
-                            finished = true
+                            callId = next.id
+                            _state.update { it.copy(messages = it.messages + next.toUi()) }
+                        }
+                        if (toolsUsed >= MAX_TOOL_STEPS) {
+                            // Keep the note as the message: leaving the TOOL line
+                            // last would draw it as a tool status and hide this.
+                            val note = "Stopped after $MAX_TOOL_STEPS tool calls. Ask to continue."
+                            conversations.updateContent(callId, note)
                             _state.update { state ->
                                 state.copy(
-                                    messages = replace(
-                                        state.messages,
-                                        assistant.id,
-                                        assistantContent,
-                                        messageState,
-                                        event.stats,
-                                        actualBackend.name,
-                                    ),
-                                    streaming = false,
+                                    notice = note,
+                                    messages = replace(state.messages, callId, note, MessageState.COMPLETE, null, actualBackend.name),
                                 )
                             }
-                            conversations.touch(conversationId)
+                            break@agent
                         }
-
-                        is ChatEvent.Failed -> {
-                            val message = event.error.message ?: event.error.javaClass.simpleName
-                            val content = assistantContent.ifBlank { message }
-                            conversations.finish(
-                                assistant.id,
-                                content,
-                                MessageState.ERROR,
-                                null,
-                                actualBackend.name,
-                            )
-                            finished = true
-                            _state.update { state ->
-                                state.copy(
-                                    notice = message,
-                                    messages = replace(
-                                        state.messages,
-                                        assistant.id,
-                                        content,
-                                        MessageState.ERROR,
-                                        null,
-                                    ),
+                        toolsUsed++
+                        _state.update { it.copy(notice = toolStatus(call)) }
+                        val tools = agentTools()
+                        val step = if (call.tool == TOOL_WEB_SEARCH && dataWasRead) {
+                            _state.update {
+                                it.copy(
+                                    pendingSearch = call.query.orEmpty(),
+                                    notice = "Allow this search? The query leaves the phone.",
                                 )
                             }
+                            val allowed = awaitDecision()
+                            _state.update { it.copy(pendingSearch = null) }
+                            when {
+                                userStop.get() -> null
+                                allowed -> tools.step(call)
+                                else -> ToolStep.Done("The user denied the search. Do not send it.")
+                            }
+                        } else {
+                            tools.step(call)
                         }
+                        if (call.tool == TOOL_READ_FILE || call.tool == TOOL_RUN_CODE) dataWasRead = true
+                        if (step == null) {
+                            recordStoppedCall(call, null)
+                            _state.update { it.copy(notice = null, pendingChange = null, pendingSearch = null) }
+                            break@agent
+                        }
+                        val result = when (step) {
+                            is ToolStep.Done -> step.text
+                            is ToolStep.NeedsConfirm -> {
+                                val preview = ChangePreview(
+                                    step.change.name,
+                                    unifiedDiff(step.change.before.orEmpty(), step.change.after),
+                                    step.change.before == null,
+                                )
+                                _state.update { it.copy(pendingChange = preview, notice = "Accept or reject the change to ${step.change.name}.") }
+                                val accepted = awaitDecision()
+                                _state.update { it.copy(pendingChange = null) }
+                                if (userStop.get()) null
+                                else if (accepted) applyChange(step.change)
+                                else "The user rejected the change."
+                            }
+                        }
+                        if (result == null || userStop.get()) {
+                            recordStoppedCall(call, result)
+                            _state.update { it.copy(notice = null, pendingChange = null) }
+                            break@agent
+                        }
+                        val toolMessage = conversations.append(
+                            conversationId,
+                            ChatRole.USER,
+                            toolResultMessage(call, result),
+                            MessageState.COMPLETE,
+                            null,
+                        )
+                        _state.update { it.copy(messages = it.messages + toolMessage.toUi(), notice = null) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -538,8 +825,70 @@ class ChatViewModel(
                         )
                     }
                 }
-                if (turn == myTurn) _state.update { it.copy(streaming = false) }
+                if (turn == myTurn) {
+                    _state.update { it.copy(streaming = false, pendingChange = null, pendingSearch = null) }
+                }
             }
+        }
+    }
+
+    /**
+     * Closes a tool call the user stopped. Without a result after it, the
+     * next turn would send the model a TOOL line that was never answered.
+     */
+    private suspend fun recordStoppedCall(call: ToolCall, result: String?) {
+        val text = result ?: "The user stopped this before it ran."
+        val message = withContext(NonCancellable) {
+            conversations.append(conversationId, ChatRole.USER, toolResultMessage(call, text), MessageState.COMPLETE, null)
+        }
+        _state.update { it.copy(messages = it.messages + message.toUi()) }
+    }
+
+    private fun agentTools(): AgentTools = AgentTools(
+        agent = _state.value.agent,
+        webSearch = _state.value.webSearch,
+        search = container.webSearch::search,
+        openFile = { name -> openAttached(name) },
+        listFiles = { container.attachments.list(conversationId).map { it.name }.distinct() },
+        runCode = { code, files -> container.scripts.run(code, files) },
+        fileText = {
+            container.attachments.list(conversationId).distinctBy { it.name }.associate { file ->
+                val text = container.attachments.find(conversationId, file.name)?.let { readAttachedText(it) }.orEmpty()
+                file.name to text
+            }
+        },
+    )
+
+    private fun openAttached(name: String): FileResult {
+        val file = container.attachments.find(conversationId, name)
+        if (file == null) {
+            val names = container.attachments.list(conversationId).map { it.name }.distinct()
+            val which = if (names.isEmpty()) "No files are attached." else "Attached files: ${names.joinToString(", ")}."
+            return FileResult.Missing("No attached file named \"$name\". $which")
+        }
+        return FileResult.Text(readAttachedText(file))
+    }
+
+    private suspend fun applyChange(change: FileChange): String {
+        val anchor = _state.value.messages.lastOrNull { it.role == ChatRole.USER && !isToolResult(it.content) }?.id
+            ?: return "There is no message to attach the file to."
+        val saved = withContext(Dispatchers.IO) {
+            container.attachments.putText(conversationId, anchor, change.name, change.after)
+        }
+        _state.update { state ->
+            state.copy(attachments = state.attachments.filterNot { it.name == saved.name } + saved)
+        }
+        val verb = if (change.before == null) "Created" else "Updated"
+        return "$verb ${change.name} (${change.after.length} characters)."
+    }
+
+    private suspend fun awaitDecision(): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        decision = deferred
+        return try {
+            deferred.await()
+        } finally {
+            if (decision === deferred) decision = null
         }
     }
 
@@ -582,6 +931,10 @@ class ChatViewModel(
             else -> true
         },
     )
+
+    private companion object {
+        const val MAX_ATTACHMENT_BYTES = 256 * 1024
+    }
 
     override fun onCleared() {
         // Only this chat's own reply: a reply started elsewhere (another

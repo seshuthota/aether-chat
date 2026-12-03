@@ -115,7 +115,10 @@ class ChatsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(id: Long) {
         viewModelScope.launch {
-            runCatching { container.conversations.deleteConversation(id) }
+            runCatching {
+                container.conversations.deleteConversation(id)
+                container.attachments.removeConversation(id)
+            }
                 .onFailure { error -> _state.update { it.copy(notice = error.message ?: "Could not delete the chat.") } }
         }
     }

@@ -120,6 +120,20 @@ class ScreenshotTest {
         ChatContent(base.copy(messages = conversation, streaming = true), ready, "", ChatActions())
     }
 
+    /** LaTeX as models write it: inline, display, a matrix, a fraction. */
+    @Test
+    fun chatMath() = shoot("chat-math") {
+        val reply = "For ${'$'}Y = XW + b${'$'} with ${'$'}X \\in \\mathbb{R}^{1 \\times 128 \\times 256}${'$'}:\n\n" +
+            "${'$'}${'$'}X = \\begin{bmatrix}1 & 128 & 256\\end{bmatrix},\\qquad b = \\begin{pmatrix}0.1 \\\\ 0.2\\end{pmatrix}${'$'}${'$'}\n\n" +
+            "\\[\\text{softmax}(z)_i = \\frac{e^{z_i}}{\\sum_j e^{z_j}}\\]\n\n" +
+            "So the shape is **${'$'}[1, 128, 768]${'$'}**, and it costs ${'$'}5 or ${'$'}10.\n\n" +
+            "- **Attention**: ${'$'}\\alpha_{ij} \\propto \\exp(q_i \\cdot k_j / \\sqrt{d})${'$'}"
+        ChatContent(
+            base.copy(messages = listOf(UiMessage(1, ChatRole.USER, "What is the shape of Y?"), UiMessage(2, ChatRole.ASSISTANT, reply, stats = stats))),
+            ready, "", ChatActions(),
+        )
+    }
+
     @Test
     fun chatFinished() = shoot("chat-finished") {
         ChatContent(base.copy(messages = conversation.dropLast(2)), ready, "And for the second week?", ChatActions())

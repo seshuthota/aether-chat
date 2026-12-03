@@ -1,6 +1,7 @@
 package dev.aether.chatapp.core.engine
 
 import dev.aether.Aether
+import dev.aether.AetherException
 import dev.aether.Utf8Stream
 import dev.aether.chatapp.core.chat.ChatMessage
 import dev.aether.chatapp.core.chat.ChatRole
@@ -33,6 +34,8 @@ data class EngineInfo(
     val loadMs: Long,
     val promptOnCpu: Boolean,
     val contextLength: Int,
+    /** Whether the model's template renders tools, for [EngineHost.chatTools]. */
+    val tools: Boolean = false,
 )
 
 data class Loaded(
@@ -66,13 +69,36 @@ data class Sampling(
 
 /**
  * A reply in progress, for live numbers. [tokens] counts the engine's
- * per-token callbacks; times are [System.nanoTime].
+ * per-token callbacks; times are [System.nanoTime]. [promptDone] of
+ * [promptTotal] new prompt tokens are read (the cached ones not counted);
+ * both 0 until the engine first reports.
  */
-data class LiveReply(val startedNs: Long, val firstTokenNs: Long?, val tokens: Int, val lastTokenNs: Long?)
+data class LiveReply(
+    val startedNs: Long,
+    val firstTokenNs: Long?,
+    val tokens: Int,
+    val lastTokenNs: Long?,
+    val promptDone: Int = 0,
+    val promptTotal: Int = 0,
+) {
+    /** The prompt's progress while a long one (more than one engine chunk) is read, else null. */
+    val readingPrompt: Float?
+        get() = if (firstTokenNs == null && promptTotal > PROMPT_CHUNK && promptDone < promptTotal) {
+            promptDone.toFloat() / promptTotal
+        } else {
+            null
+        }
+
+    private companion object {
+        /** The engine reads a CPU prompt 256 new tokens at a time. */
+        const val PROMPT_CHUNK = 256
+    }
+}
 
 sealed interface ChatEvent {
     data class Text(val text: String) : ChatEvent
-    data class Done(val stats: ChatStats) : ChatEvent
+    /** [toolReply]: a [EngineHost.chatTools] reply that called tools, as OpenAI's assistant message. */
+    data class Done(val stats: ChatStats, val toolReply: String? = null) : ChatEvent
     data class Failed(val error: Throwable) : ChatEvent
 }
 
@@ -118,7 +144,7 @@ class EngineHost(private val filesDir: File) {
                 val loaded = openInfo(model, backend, opts, started)
                 Result.success(Loaded(loaded))
             } catch (e: Exception) {
-                if (backend == Backend.CPU) {
+                if (backend == Backend.CPU || !cpuMayLoad(e)) {
                     fail(e, model, backend)
                     Result.failure(e)
                 } else {
@@ -148,6 +174,7 @@ class EngineHost(private val filesDir: File) {
             loadMs = (System.nanoTime() - started) / 1_000_000,
             promptOnCpu = s.promptOnCpu,
             contextLength = s.contextLength,
+            tools = s.hasTools(),
         )
         info = loaded
         loadedKey = "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}"
@@ -164,7 +191,38 @@ class EngineHost(private val filesDir: File) {
         )
     }
 
-    fun chat(messages: List<ChatMessage>, sampling: Sampling = Sampling()): Flow<ChatEvent> = callbackFlow {
+    fun chat(messages: List<ChatMessage>, sampling: Sampling = Sampling()): Flow<ChatEvent> =
+        reply { s, onPrompt, onText ->
+            val engineMessages = messages.map { Aether.Message(it.role.toAether(), it.content) }
+            s.chat(engineMessages, sampling.toOptions(), onPrompt, onText) to null
+        }
+
+    /**
+     * A reply through the engine's tool calling ([EngineInfo.tools]):
+     * [messages] and [tools] are OpenAI's arrays. A reply that calls tools
+     * ends with [ChatEvent.Done.toolReply] set; its text holds no call markup.
+     */
+    fun chatTools(messages: String, tools: String, sampling: Sampling = Sampling()): Flow<ChatEvent> =
+        reply { s, onPrompt, onText ->
+            val r = s.chatJson(messages, tools, sampling.toOptions(), onPrompt, onText)
+            r.stats to r.message.takeIf { r.stats.finish == Aether.Finish.TOOL_CALLS }
+        }
+
+    /**
+     * About how many tokens [tools] add to a prompt: the engine measures only
+     * conversations without them. The planner adds this, and a turn that
+     * still does not fit comes back as [ContextFullException].
+     */
+    suspend fun toolsLength(tools: String): Int = withContext(dispatcher) {
+        val s = session ?: return@withContext 0
+        val user = Aether.Message(Aether.Role.USER, "x")
+        val with = s.promptLength(listOf(Aether.Message(Aether.Role.SYSTEM, tools), user))
+        (with - s.promptLength(listOf(user))).coerceAtLeast(0)
+    }
+
+    private fun reply(
+        call: (Aether, Aether.OnPrompt, Aether.OnText) -> Pair<Aether.Stats, String?>,
+    ): Flow<ChatEvent> = callbackFlow {
         val out = this
         val open = AtomicBoolean(true)
         val job = launch(dispatcher) {
@@ -178,24 +236,12 @@ class EngineHost(private val filesDir: File) {
             _live.value = LiveReply(System.nanoTime(), null, 0, null)
             val utf8 = Utf8Stream()
             try {
-                s.setLookup(sampling.lookup)
-                s.setHideThink(sampling.hideThink)
-                s.setThinking(sampling.thinking)
-                // Min-p and the penalty cannot run with prompt lookup.
-                val shaping = sampling.lookup == 0
-                s.setSampling(
-                    topK = sampling.topK,
-                    minP = if (shaping) sampling.minP else 0f,
-                    repeatPenalty = if (shaping) sampling.repeatPenalty else 1f,
-                    repeatLastN = sampling.repeatLastN,
-                )
-                val engineMessages = messages.map { Aether.Message(it.role.toAether(), it.content) }
-                val stats = s.chat(
-                    engineMessages,
-                    sampling.temperature,
-                    sampling.topP,
-                    sampling.maxTokens,
-                    sampling.seed,
+                val (stats, toolReply) = call(
+                    s,
+                    Aether.OnPrompt { done, total ->
+                        _live.value = _live.value?.copy(promptDone = done, promptTotal = total)
+                        !stopFlag.get() && open.get()
+                    },
                     Aether.OnText { bytes ->
                         // One call per generated token, empty when the think filter holds it back.
                         val now = System.nanoTime()
@@ -205,7 +251,9 @@ class EngineHost(private val filesDir: File) {
                         !stopFlag.get() && open.get()
                     },
                 )
-                out.trySend(ChatEvent.Done(stats.toChatStats()))
+                out.trySend(ChatEvent.Done(stats.toChatStats(), toolReply))
+            } catch (e: AetherException) {
+                out.trySend(ChatEvent.Failed(if (e.kind == AetherException.Kind.CONTEXT_FULL) ContextFullException(e) else e))
             } catch (e: Throwable) {
                 out.trySend(ChatEvent.Failed(e))
             } finally {
@@ -259,6 +307,40 @@ class EngineHost(private val filesDir: File) {
     }
 }
 
+/**
+ * Whether a GPU or DSP failure is worth a CPU try: the backend cannot run
+ * this model or phone ([AetherException.Kind.UNSUPPORTED]), or the device
+ * failed while loading ([AetherException.Kind.BACKEND]). A bad file
+ * ([AetherException.Kind.LOAD]) fails on the CPU too, so it is shown as is.
+ */
+internal fun cpuMayLoad(e: Exception): Boolean = when ((e as? AetherException)?.kind) {
+    AetherException.Kind.UNSUPPORTED, AetherException.Kind.BACKEND -> true
+    else -> false
+}
+
+/** A turn the engine refused because it does not fit the context. */
+class ContextFullException(cause: AetherException) : IllegalStateException(
+    "This turn does not fit the model's context. Start a new chat, or raise the context length in the chat settings.",
+    cause,
+)
+
+/** Every setting for one call: nothing stays in the session between turns. */
+internal fun Sampling.toOptions(): Aether.ChatOptions = Aether.ChatOptions(
+    maxTokens = maxTokens,
+    // 0: a new seed each reply, as the engine's older chat did.
+    seed = seed.takeIf { it != 0L },
+    temperature = temperature,
+    topP = topP,
+    topK = topK.takeIf { it >= 0 },
+    // With lookup the engine drops min-p and the penalty itself (Stats.dropped).
+    minP = minP,
+    repeatPenalty = repeatPenalty,
+    repeatLastN = repeatLastN,
+    lookup = lookup,
+    thinking = thinking,
+    hideThink = hideThink,
+)
+
 private fun ChatRole.toAether(): Aether.Role = when (this) {
     ChatRole.SYSTEM -> Aether.Role.SYSTEM
     ChatRole.USER -> Aether.Role.USER
@@ -277,5 +359,9 @@ private fun Aether.Stats.toChatStats(): ChatStats = ChatStats(
         Aether.Finish.END_OF_TURN -> FinishReason.END_OF_TURN
         Aether.Finish.STOP -> FinishReason.STOP
         Aether.Finish.CANCELLED -> FinishReason.CANCELLED
+        // Only chatJson ends this way, and the app calls chat; the model did end its turn.
+        Aether.Finish.TOOL_CALLS -> FinishReason.END_OF_TURN
+        // UNKNOWN, or a reason added later: not "cut at limit", which LENGTH alone means.
+        else -> FinishReason.END_OF_TURN
     },
 )

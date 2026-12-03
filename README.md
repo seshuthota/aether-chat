@@ -63,7 +63,13 @@ file by repository revision, size and SHA-256:
 | SmolLM2 360M Instruct | Q8_0 | 386 MB | CPU, GPU, DSP |
 | SmolLM2 1.7B Instruct | Q4_K_M | 1.06 GB | CPU, GPU, DSP |
 | LFM3 1.7B (reasons by default) | Q4_K_M | 1.10 GB | CPU, GPU, DSP |
-| Gemma 4 E2B Instruct | Q4_0 | 2.84 GB | CPU, GPU |
+| Gemma 4 E2B Instruct | Q4_0 | 2.84 GB | CPU, GPU, DSP |
+| Gemma 3 270M Instruct | Q8_0 | 292 MB | CPU, GPU, DSP |
+| Gemma 3 1B Instruct | Q8_0 | 1.07 GB | CPU, GPU, DSP |
+| Qwen3 0.6B (reasons by default) | Q4_K_M | 397 MB | CPU |
+| Qwen3 1.7B (reasons by default) | Q4_K_M | 1.11 GB | CPU |
+| Llama 3.2 1B Instruct | Q4_K_M | 808 MB | CPU, GPU, DSP |
+| Bonsai 1.7B (1-bit) | Q1_0 | 248 MB | CPU |
 
 Other GGUF files from Hugging Face or your storage work when the engine
 supports their architecture and chat template. The app labels each file
@@ -104,6 +110,11 @@ DSP is then greyed out in the app.
 `keyPassword` in a `keystore.properties` file, which is never committed.
 `./gradlew assembleRelease` then signs with that key; without the file it
 uses the debug key. Release builds have R8 and resource shrinking on.
+
+**Web search:** put `tavily.apiKey=tvly-…` in `local.properties`. The build
+turns it into `BuildConfig.TAVILY_API_KEY`, so the key is inside the APK:
+do not share a build made with one. Without a key, search uses public
+SearXNG instances.
 
 ## Test
 
