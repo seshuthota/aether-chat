@@ -1,6 +1,7 @@
 package dev.aether.chatapp
 
 import android.os.Bundle
+import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.aether.chatapp.core.duplex.DuplexPaths
 import java.io.File
@@ -28,6 +29,17 @@ object DuplexTestFiles {
     val paths = DuplexPaths(model, mmproj, sidecar)
 
     val present: Boolean get() = listOf(model, mmproj, sidecar, earhead).all { it.canRead() }
+
+    /**
+     * [folder] emptied and refilled with links to the four tested files only, for a test that
+     * scans a folder as the app's adb option does: the engine's own folder holds other builds.
+     */
+    fun linkedFolder(folder: File): File {
+        folder.deleteRecursively()
+        folder.mkdirs()
+        for (f in listOf(model, mmproj, sidecar, earhead)) Os.symlink(f.path, File(folder, f.name).path)
+        return folder
+    }
 
     const val MISSING = "the duplex files are not readable in /data/local/tmp/aether/duplex " +
         "(push them with aether-infer's scripts/duplex-phone.sh, run through scripts/phone-test.sh)"

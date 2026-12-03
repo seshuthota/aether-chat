@@ -45,10 +45,12 @@ class DuplexHostDeviceTest {
         assumeTrue(DuplexTestFiles.MISSING, DuplexTestFiles.present && DuplexTestFiles.q1.canRead())
         // A visible activity keeps the vendor freezer off this process.
         val activity = ActivityScenario.launch(MainActivity::class.java)
-        // Identified and hashed as the app does, with a cache outside filesDir/duplex.
+        // Identified and hashed as the app does, with a cache outside filesDir/duplex. The
+        // engine's folder also keeps its benchmark builds (Q4_K_M, an F32 mmproj), which the
+        // app rightly refuses as two of one role: the test's folder links only the tested four.
         val files = DuplexFiles(
             dir = File(context.cacheDir, "duplex-test"),
-            adbDir = { DuplexTestFiles.dir },
+            adbDir = { DuplexTestFiles.linkedFolder(File(context.cacheDir, "duplex-test-adb")) },
             licenseAccepted = { true },
         )
         val host = DuplexHost(engine, files = { files.check() }, opener = AarDuplex.opener, availableMemory = ::availMem)
@@ -71,7 +73,7 @@ class DuplexHostDeviceTest {
             assertEquals("start_s", 4.64, t.startSeconds, 0.005)
             assertEquals("end_s", 9.44, t.endSeconds!!, 0.005)
             assertEquals("speech_frames", 60, t.speechFrames)
-            assertEquals("The capital of Australia is Canberra. Anything else you'd like to know?", t.text.trim())
+            assertEquals("The capital of Australia is Canberra. Anything else you’d like to know?", t.text.trim())
 
             // The oracle on the phone, when the engine's script left it there.
             if (DuplexTestFiles.q1Cli.canRead()) {

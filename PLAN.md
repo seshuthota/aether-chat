@@ -750,9 +750,9 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
 - [x] T1: branch `talk`; engine pinned at `5953f5b` (the duplex merge).
       The AAR has `dev/aether/Duplex.class` and its keep rules and no
       duplex file (`unzip -l`: the manifest, `classes.jar`, the two `.so`
-      files). The text app's JVM tests pass on it. **Owed: phone run** of
-      the text app's instrumented tests on the new AAR
-      (`scripts/phone-test.sh`).
+      files). The text app's JVM tests pass on it. Phone run 2026-12-04
+      (iQOO 13, the pinned AAR, `scripts/phone-test.sh`): all 28
+      instrumented tests pass.
 - [x] T2: the files (`core/duplex/DuplexFiles`): `filesDir/duplex/`,
       identification by content, the SHA-256 table of the tested build
       (other builds allowed with a warning; Q4_K LM and unquantized mmproj
@@ -785,17 +785,19 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       `FOREGROUND_SERVICE_MICROPHONE` in the manifest. JVM:
       `DuplexHostTest` (22), `TurnAssemblerTest` (3),
       `EngineReservationTest` (4).
-      **Owed: phone run** of `DuplexHostDeviceTest` (q1 through
-      `DuplexHost`'s file path equals the CLI's turn list: frames 131, one
-      turn 4.64–9.44 s, 60 frames, the Canberra answer; also prints the
-      `Duplex.open` time and PSS) and `TalkServiceDeviceTest` (8 s live,
-      stops cleanly, no AAR thread left, the engine released). Both
-      compile; they read the files from the engine tests' folder
+      Phone run 2026-12-04: `DuplexHostDeviceTest` passes (q1 through
+      `DuplexHost`'s file path equals the CLI's turn list and
+      `q1-cli.json`: frames 131, one turn 4.64–9.44 s, 60 frames, the
+      Canberra answer) and `TalkServiceDeviceTest` passes (8 s live: 95
+      steps, 3 late, slowest 186.7 ms, 0 underruns, 210/4096 positions;
+      stops cleanly, no AAR thread left, the engine released). They read
+      the files from the engine tests' folder
       `/data/local/tmp/aether/duplex/` (pushed by aether-infer's
-      `scripts/duplex-phone.sh`; `scripts/phone-test.sh` opens it to the
-      app and says when they would skip). **Owed: the `Duplex.open`
-      measurement** and the decision it drives (keep `Ready` between
-      talks or reopen); until then every talk closes and releases the
+      `scripts/duplex-phone.sh`); the host test scans a folder of links
+      to the tested four, as the engine's folder also keeps its benchmark
+      builds. `Duplex.open` (context 8192, SoC 41–44 °C): 878–891 ms, PSS
+      +1.06 GB. Reopening costs under a second while `Ready` would hold
+      1 GB between talks, so every talk keeps closing and releasing the
       engine when it ends.
 - **REVIEW T3.**
 - [x] T4: the Talk screen (`ui/TalkScreen`, `ui/TalkViewModel`), a
@@ -832,7 +834,7 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       so in the notification), **Bluetooth** (A2DP latency, SCO switch;
       stays disabled until measured) and **8192** (a 5-minute talk; the
       option stays only if a hot phone stays under 5% late; it is offered
-      until then). Also owed: the `Duplex.open` time (T3).
+      until then).
 - **REVIEW T5.**
 - [x] T6: Room v4: `talks` and `talk_turns` (`core/data/TalkTables`,
       cascade delete), `MIGRATION_3_4` with the exported schema's own SQL
@@ -844,10 +846,10 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       to 24 kHz) and the model's audio placed at `startFrame × 1920`, and
       writes the CLI's layout (stereo 24 kHz 16-bit WAV, microphone left,
       model right) into `filesDir/talks/`, shared through a FileProvider.
-      JVM: `TalkPiecesTest` (10). **Owed: phone run** of
-      `MigrationTest.migratesFrom3To4` (instrumented, like the other
-      migrations) and `TalkServiceDeviceTest` (now also deletes the
-      history row its talk leaves).
+      JVM: `TalkPiecesTest` (10). Phone run 2026-12-04:
+      `MigrationTest.migratesFrom3To4` and `TalkServiceDeviceTest` (which
+      deletes the history row its talk leaves) pass. **Owed: phone run**
+      of the History and recording hand checks.
 - [x] T7: `docs/manual-checks.md` has a Talk section (T4, T5, T6 and the
       release checks); the README has the Talk screen, the files to
       import, the license and the headphone rule. The R8 release build
