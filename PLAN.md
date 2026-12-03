@@ -753,10 +753,23 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       files). The text app's JVM tests pass on it. **Owed: phone run** of
       the text app's instrumented tests on the new AAR
       (`scripts/phone-test.sh`).
-- [ ] T2: the files (`core/duplex/DuplexFiles`): `filesDir/duplex/`,
-      identification by content, the SHA-256 table of the tested build,
-      the license acceptance, import, delete; `ModelScanner` never sees
-      them.
+- [x] T2: the files (`core/duplex/DuplexFiles`): `filesDir/duplex/`,
+      identification by content, the SHA-256 table of the tested build
+      (other builds allowed with a warning; Q4_K LM and unquantized mmproj
+      warn loudly), the license acceptance (`AppSettingsStore`, with its
+      date; no import without it), import with progress and a free-space
+      check, delete, and the developer option's `adb push` folder
+      (`getExternalFilesDir/duplex/`, read by content). `DuplexFilesTest`
+      (JVM, synthetic headers built in code, nothing cut from the licensed
+      files) plus a test that reads the real files from the engine's
+      `hostdata` when present: all four identified, all four SHA-256s
+      match plan 4.1. `ModelScanner` finds nothing in either `duplex/`
+      folder. **The setup screen (license text, import progress, file
+      states) and the developer switch come with T4**, which adds the
+      Talk route they live on.
+      Note: the header cannot tell the duplex merge from the base
+      LFM3-Audio LM or mmproj (same keys and tensors); only the hash does,
+      so the base files import as "another build".
 - [ ] T3: `EngineHost.reserve/release`, `DuplexHost` (state machine,
       events to turns) over a small interface on `dev.aether.Duplex`,
       `TalkService` (`foregroundServiceType="microphone"`).

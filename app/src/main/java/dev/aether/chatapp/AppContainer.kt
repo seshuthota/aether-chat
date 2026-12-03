@@ -15,6 +15,7 @@ import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.ModelRepository
 import dev.aether.chatapp.core.data.TokenStore
+import dev.aether.chatapp.core.duplex.DuplexFiles
 import dev.aether.chatapp.core.engine.EngineHost
 import dev.aether.chatapp.core.models.catalog.Catalog
 import dev.aether.chatapp.core.models.catalog.CatalogModel
@@ -88,6 +89,15 @@ class AppContainer(context: Context) {
     val scripts = IsolatedScriptRunner(appContext)
 
     val catalog: List<CatalogModel> by lazy { Catalog.load(appContext) }
+
+    /** The Talk files (M6): imported into filesDir/duplex/, a folder ModelScanner never reads. */
+    val duplexFiles = DuplexFiles(
+        dir = File(appContext.filesDir, "duplex"),
+        adbDir = {
+            if (appSettings.talkAdbFolder.first()) appContext.getExternalFilesDir(null)?.let { File(it, "duplex") } else null
+        },
+        licenseAccepted = { appSettings.duplexLicenseAcceptedAt.first() != null },
+    )
 
     init {
         scope.launch {

@@ -34,6 +34,12 @@ data class GgufInfo(
     val note: String?,
     /** Whether the file carries `tokenizer.chat_template`; a base model has none. */
     val hasChatTemplate: Boolean = true,
+    /** Whether any `clip.*` key is present: an mmproj (vision or audio), not an LM. */
+    val hasClipKeys: Boolean = false,
+    /** `clip.has_gen_audio_encoder`: an audio mmproj that can also speak (LFM3-Audio's depth decoder and codec). */
+    val hasGenAudioEncoder: Boolean = false,
+    /** The named templates (`tokenizer.chat_template.<name>`), such as LFM3-Audio's `asr` and `tts`. */
+    val namedTemplates: Set<String> = emptySet(),
 ) {
     val tensorCount: Int get() = tensors.size
     val tensorTypes: Set<GgufTensorType> get() = tensors.mapTo(mutableSetOf()) { it.type }
@@ -105,6 +111,9 @@ class GgufReader(private val source: GgufSource) {
 
         val strings = mutableMapOf<String, String>()
         val numbers = mutableMapOf<String, Long>()
+        var clipKeys = false
+        var genAudio = false
+        val namedTemplates = mutableSetOf<String>()
 
         var i = 0L
         while (i < kvCount) {
@@ -113,7 +122,10 @@ class GgufReader(private val source: GgufSource) {
             }
             val key = readString()
             val type = readU32()
+            if (key.startsWith("clip.")) clipKeys = true
+            if (key.startsWith(NAMED_TEMPLATE)) namedTemplates += key.removePrefix(NAMED_TEMPLATE)
             when {
+                key == "clip.has_gen_audio_encoder" && type == TYPE_BOOL -> genAudio = readU8() != 0
                 key == "general.architecture" && type == TYPE_STRING -> strings[key] = readString()
                 key == "general.name" && type == TYPE_STRING -> strings[key] = readString()
                 key == "general.file_type" -> numbers[key] = readUnsigned(type)
@@ -193,6 +205,9 @@ class GgufReader(private val source: GgufSource) {
             backends = backends,
             note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "),
             hasChatTemplate = template != null,
+            hasClipKeys = clipKeys,
+            hasGenAudioEncoder = genAudio,
+            namedTemplates = namedTemplates,
         )
     }
 
@@ -312,7 +327,9 @@ class GgufReader(private val source: GgufSource) {
     }
 
     companion object {
+        private const val TYPE_BOOL = 7L
         private const val TYPE_STRING = 8L
+        private const val NAMED_TEMPLATE = "tokenizer.chat_template."
         private const val TYPE_ARRAY = 9L
         private const val MAX_STRING = 32L * 1024 * 1024
         private const val MAX_METADATA_BYTES = 32L * 1024 * 1024

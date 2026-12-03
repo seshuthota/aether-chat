@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -60,6 +61,24 @@ class AppSettingsStore(context: Context) {
         data.edit { it[BACKENDS_RULES] = value }
     }
 
+    /**
+     * When the user accepted the LFM3 Duplex license (epoch ms), or null.
+     * The weights, clips and ear head are a non-commercial research
+     * release; no import happens before this is set (PLAN.md rule 6).
+     */
+    val duplexLicenseAcceptedAt: Flow<Long?> = data.data.map { it[DUPLEX_LICENSE] }
+
+    suspend fun acceptDuplexLicense(atMs: Long) {
+        data.edit { it[DUPLEX_LICENSE] = atMs }
+    }
+
+    /** Developer option: Talk reads `getExternalFilesDir(null)/duplex/` (for `adb push`) instead of the imported files. */
+    val talkAdbFolder: Flow<Boolean> = data.data.map { it[TALK_ADB_FOLDER] ?: false }
+
+    suspend fun setTalkAdbFolder(value: Boolean) {
+        data.edit { it[TALK_ADB_FOLDER] = value }
+    }
+
     private companion object {
         val ALLOW_MOBILE = booleanPreferencesKey("allow_mobile_downloads")
         val SHOW_STATS = booleanPreferencesKey("show_chat_stats")
@@ -67,5 +86,7 @@ class AppSettingsStore(context: Context) {
         val ALLOW_WEB_SEARCH = booleanPreferencesKey("allow_web_search")
         val AGENT = booleanPreferencesKey("agent_tools")
         val BACKENDS_RULES = intPreferencesKey("model_backends_rules")
+        val DUPLEX_LICENSE = longPreferencesKey("duplex_license_accepted_at")
+        val TALK_ADB_FOLDER = booleanPreferencesKey("talk_adb_folder")
     }
 }
