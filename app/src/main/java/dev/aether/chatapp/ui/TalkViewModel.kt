@@ -39,6 +39,7 @@ data class TalkSettings(
     val backchannels: Boolean = true,
     val record: Boolean = false,
     val adbFolder: Boolean = false,
+    val bluetooth: Boolean = false,
 )
 
 /** A past talk opened from the history. */
@@ -107,6 +108,7 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settingsStore.talkBackchannels.collect { v -> _state.update { it.copy(settings = it.settings.copy(backchannels = v)) } } }
         viewModelScope.launch { settingsStore.talkRecord.collect { v -> _state.update { it.copy(settings = it.settings.copy(record = v)) } } }
         viewModelScope.launch { settingsStore.talkAdbFolder.collect { v -> _state.update { it.copy(settings = it.settings.copy(adbFolder = v)) } } }
+        viewModelScope.launch { settingsStore.talkBluetooth.collect { v -> _state.update { it.copy(settings = it.settings.copy(bluetooth = v)) } } }
         // The clock for the elapsed time and the time left.
         viewModelScope.launch {
             while (true) {
@@ -176,6 +178,8 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
     fun setContext(value: Int) = viewModelScope.launch { settingsStore.setTalkContext(value) }
     fun setBackchannels(value: Boolean) = viewModelScope.launch { settingsStore.setTalkBackchannels(value) }
     fun setRecord(value: Boolean) = viewModelScope.launch { settingsStore.setTalkRecord(value) }
+
+    fun setBluetooth(value: Boolean) = viewModelScope.launch { settingsStore.setTalkBluetooth(value) }
 
     fun setAdbFolder(value: Boolean) = viewModelScope.launch {
         settingsStore.setTalkAdbFolder(value)

@@ -1,5 +1,6 @@
 package dev.aether.chatapp.ui
 
+import dev.aether.chatapp.BuildConfig
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -111,6 +112,7 @@ data class TalkActions(
     val onBackchannels: (Boolean) -> Unit = {},
     val onRecord: (Boolean) -> Unit = {},
     val onAdbFolder: (Boolean) -> Unit = {},
+    val onBluetooth: (Boolean) -> Unit = {},
     val onOpenTalk: (TalkSummary) -> Unit = {},
     val onCloseTalk: () -> Unit = {},
     val onDeleteTalk: (Long) -> Unit = {},
@@ -172,6 +174,7 @@ fun TalkScreen(vm: TalkViewModel = viewModel(), onBack: () -> Unit) {
             onBackchannels = { vm.setBackchannels(it) },
             onRecord = { vm.setRecord(it) },
             onAdbFolder = { vm.setAdbFolder(it) },
+            onBluetooth = { vm.setBluetooth(it) },
             onOpenTalk = vm::openTalk,
             onCloseTalk = vm::closeTalk,
             onDeleteTalk = vm::deleteTalk,
@@ -575,6 +578,14 @@ private fun TalkSettingsDialog(state: TalkUiState, actions: TalkActions, onDismi
                     state.settings.adbFolder,
                     actions.onAdbFolder,
                 )
+                if (BuildConfig.DEBUG) {
+                    SwitchRow(
+                        "Developer: allow Bluetooth",
+                        "Lets Bluetooth headphones start a talk, with the phone's microphone, to measure the delay. Debug builds only.",
+                        state.settings.bluetooth,
+                        actions.onBluetooth,
+                    )
+                }
             }
         },
     )

@@ -79,6 +79,13 @@ class AppSettingsStore(context: Context) {
         data.edit { it[TALK_ADB_FOLDER] = value }
     }
 
+    /** Developer option, debug builds only: Bluetooth headphones may start a talk, for T5's measurement. */
+    val talkBluetooth: Flow<Boolean> = data.data.map { it[TALK_BLUETOOTH] ?: false }
+
+    suspend fun setTalkBluetooth(value: Boolean) {
+        data.edit { it[TALK_BLUETOOTH] = value }
+    }
+
     /** Talk's context (decision 3): 4096 (about 2.5 minutes of talk) by default; 8192 is offered with a warning. */
     val talkContext: Flow<Int> = data.data.map { it[TALK_CONTEXT] ?: 4096 }
 
@@ -109,6 +116,7 @@ class AppSettingsStore(context: Context) {
         val BACKENDS_RULES = intPreferencesKey("model_backends_rules")
         val DUPLEX_LICENSE = longPreferencesKey("duplex_license_accepted_at")
         val TALK_ADB_FOLDER = booleanPreferencesKey("talk_adb_folder")
+        val TALK_BLUETOOTH = booleanPreferencesKey("talk_bluetooth")
         val TALK_CONTEXT = intPreferencesKey("talk_context")
         val TALK_BACKCHANNELS = booleanPreferencesKey("talk_backchannels")
         val TALK_RECORD = booleanPreferencesKey("talk_record")

@@ -172,6 +172,9 @@ class AetherChatApp : Application() {
         // Unplugged headphones or a lost audio focus end a talk; every talk is kept.
         dev.aether.chatapp.core.duplex.TalkGuard.watch(this, container.duplexHost, container.audioRoute, main)
         container.talkHistory.watch(container.duplexHost, scope)
+        if (BuildConfig.DEBUG) {
+            main.launch { container.appSettings.talkBluetooth.collect { container.audioRoute.allowBluetooth = it } }
+        }
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : androidx.lifecycle.DefaultLifecycleObserver {
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {

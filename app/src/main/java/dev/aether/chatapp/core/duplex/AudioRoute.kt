@@ -55,7 +55,7 @@ object HeadsetPolicy {
         else -> null
     }
 
-    fun supported(kind: HeadsetKind): Boolean = kind != HeadsetKind.BLUETOOTH
+    fun supported(kind: HeadsetKind, allowBluetooth: Boolean = false): Boolean = kind != HeadsetKind.BLUETOOTH || allowBluetooth
 
     /** The microphone that belongs to an output: the wired or USB headset's own input. */
     private fun inputTypeFor(kind: HeadsetKind): Int? = when (kind) {
@@ -67,14 +67,18 @@ object HeadsetPolicy {
     /** One device as the policy sees it (type, id, name). */
     data class Device(val type: Int, val id: Int, val name: String)
 
-    /** Picks the route from the outputs and inputs present; a supported headset wins over Bluetooth. */
-    fun choose(outputs: List<Device>, inputs: List<Device>): RouteState {
+    /**
+     * Picks the route from the outputs and inputs present; a supported headset wins over Bluetooth.
+     * [allowBluetooth] (a debug build's developer switch) lets Bluetooth start a talk, with the
+     * phone's own microphone: no input is pinned, so Android does not move to the headset's SCO one.
+     */
+    fun choose(outputs: List<Device>, inputs: List<Device>, allowBluetooth: Boolean = false): RouteState {
         val headsets = outputs.mapNotNull { d ->
             val kind = kindOf(d.type) ?: return@mapNotNull null
             val input = inputTypeFor(kind)?.let { t -> inputs.firstOrNull { it.type == t }?.id }
             Headset(kind, d.name, d.id, input)
         }
-        val usable = headsets.firstOrNull { supported(it.kind) }
+        val usable = headsets.firstOrNull { supported(it.kind) } ?: headsets.firstOrNull { supported(it.kind, allowBluetooth) }
         return when {
             usable != null -> RouteState.Ready(usable)
             headsets.isNotEmpty() -> RouteState.Unsupported(headsets.first())
@@ -91,6 +95,14 @@ class AudioRoute(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val _state = MutableStateFlow(read())
     val state: StateFlow<RouteState> = _state.asStateFlow()
+
+    /** The developer switch (debug builds): Bluetooth headphones count as ready. */
+    @Volatile
+    var allowBluetooth: Boolean = false
+        set(value) {
+            field = value
+            _state.value = read()
+        }
 
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
@@ -110,7 +122,7 @@ class AudioRoute(context: Context) {
         fun list(flag: Int) = audio.getDevices(flag).map {
             HeadsetPolicy.Device(it.type, it.id, it.productName?.toString().orEmpty())
         }
-        return HeadsetPolicy.choose(list(AudioManager.GET_DEVICES_OUTPUTS), list(AudioManager.GET_DEVICES_INPUTS))
+        return HeadsetPolicy.choose(list(AudioManager.GET_DEVICES_OUTPUTS), list(AudioManager.GET_DEVICES_INPUTS), allowBluetooth)
     }
 
     /** The devices to pass to `Duplex.start` for [headset] (null where the phone no longer has one). */
