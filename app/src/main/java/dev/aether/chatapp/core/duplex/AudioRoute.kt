@@ -57,11 +57,15 @@ object HeadsetPolicy {
 
     fun supported(kind: HeadsetKind, allowBluetooth: Boolean = false): Boolean = kind != HeadsetKind.BLUETOOTH || allowBluetooth
 
-    /** The microphone that belongs to an output: the wired or USB headset's own input. */
+    /**
+     * The microphone for an output: the wired or USB headset's own input; for Bluetooth the phone's
+     * own one. Left to the system, `VOICE_COMMUNICATION` picks the headset's SCO microphone, which
+     * stays silent without a call link (measured 2026-12-04: the model heard nothing).
+     */
     private fun inputTypeFor(kind: HeadsetKind): Int? = when (kind) {
         HeadsetKind.WIRED -> AudioDeviceInfo.TYPE_WIRED_HEADSET
         HeadsetKind.USB -> AudioDeviceInfo.TYPE_USB_HEADSET
-        HeadsetKind.BLUETOOTH -> null
+        HeadsetKind.BLUETOOTH -> AudioDeviceInfo.TYPE_BUILTIN_MIC
     }
 
     /** One device as the policy sees it (type, id, name). */
@@ -70,7 +74,7 @@ object HeadsetPolicy {
     /**
      * Picks the route from the outputs and inputs present; a supported headset wins over Bluetooth.
      * [allowBluetooth] (a debug build's developer switch) lets Bluetooth start a talk, with the
-     * phone's own microphone: no input is pinned, so Android does not move to the headset's SCO one.
+     * phone's own microphone pinned, so Android does not move to the headset's SCO one.
      */
     fun choose(outputs: List<Device>, inputs: List<Device>, allowBluetooth: Boolean = false): RouteState {
         val headsets = outputs.mapNotNull { d ->

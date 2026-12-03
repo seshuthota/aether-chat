@@ -71,8 +71,8 @@ class TalkPiecesTest {
     fun theDeveloperSwitchLetsBluetoothStartWithThePhonesMicrophone() {
         val outputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1), dev(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 4, "Buds"))
         val inputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_MIC, 3), dev(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 5))
-        assertEquals(RouteState.Ready(Headset(HeadsetKind.BLUETOOTH, "Buds", 4, null)), HeadsetPolicy.choose(outputs, inputs, allowBluetooth = true))
-        assertEquals(RouteState.Unsupported(Headset(HeadsetKind.BLUETOOTH, "Buds", 4)), HeadsetPolicy.choose(outputs, inputs))
+        assertEquals(RouteState.Ready(Headset(HeadsetKind.BLUETOOTH, "Buds", 4, 3)), HeadsetPolicy.choose(outputs, inputs, allowBluetooth = true))
+        assertEquals(RouteState.Unsupported(Headset(HeadsetKind.BLUETOOTH, "Buds", 4, 3)), HeadsetPolicy.choose(outputs, inputs))
         // A wired one still wins with the switch on.
         val both = HeadsetPolicy.choose(outputs + dev(AudioDeviceInfo.TYPE_USB_HEADSET, 8), inputs, allowBluetooth = true)
         assertTrue(both is RouteState.Ready && both.headset.kind == HeadsetKind.USB)
