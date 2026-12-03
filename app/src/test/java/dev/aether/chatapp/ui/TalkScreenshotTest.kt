@@ -84,7 +84,10 @@ class TalkScreenshotTest {
 
     private fun talking(turns: List<TalkTurn>, mic: Float = 0.08f, out: Float = 0f) = ready.copy(
         talk = TalkState.Talking(startedAtMs = 0),
-        live = LiveTalk(turns = turns, micLevel = mic, outLevel = out, positions = 1150, contextLength = 4096, stats = TalkStats(steps = 450, lateSteps = 3)),
+        live = LiveTalk(
+            turns = turns, micLevel = mic, outLevel = out, positions = 1150, contextLength = 4096,
+            stats = TalkStats(steps = 450, lateSteps = 3, maxStepMs = 131.0), textTokens = 40, stepMs = 52.4, recentStepMs = 58.1,
+        ),
         now = 42_000,
     )
 

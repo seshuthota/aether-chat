@@ -59,6 +59,8 @@ data class TalkResult(
     val recording: TalkRecorder? = null,
     /** Text tokens the model wrote. */
     val textTokens: Int = 0,
+    /** The engine's average step time ([StepTimer]), in ms. */
+    val stepMs: Double = 0.0,
 )
 
 sealed interface TalkState {
@@ -99,6 +101,9 @@ data class LiveTalk(
     val stats: TalkStats = TalkStats(),
     /** Text tokens the model wrote (its captions), for the text rate. */
     val textTokens: Int = 0,
+    /** The engine's step time ([StepTimer]): the talk's average and the last 2 s, in ms of the 80 a step has. */
+    val stepMs: Double = 0.0,
+    val recentStepMs: Double = 0.0,
 )
 
 /**
@@ -328,6 +333,7 @@ class DuplexHost(
         @Volatile var dead = false
         private var blocks = 0
         private var textTokens = 0
+        private val timer = StepTimer()
 
         fun result(frames: Int): TalkResult {
             turns.closeOpen()
@@ -342,6 +348,7 @@ class DuplexHost(
                 filesTested = filesTested,
                 recording = recorder,
                 textTokens = textTokens,
+                stepMs = timer.also { it.blockDone() }.averageMs,
             )
         }
 
@@ -360,7 +367,12 @@ class DuplexHost(
             _live.update { it.copy(turns = list) }
         }
 
+        override fun onListening(frame: Int, pStart: Float, pAudioStart: Float, pBc: Float, started: Boolean, backchannel: Boolean) {
+            if (!dead) timer.event()
+        }
+
         override fun onText(token: Int) = guard("text") {
+            timer.event()
             turns.onText(token)
             textTokens++
             val list = turns.turns()
@@ -368,17 +380,20 @@ class DuplexHost(
         }
 
         override fun onTurnStart(frame: Int, backchannel: Boolean) = guard("turn start") {
+            timer.event()
             recorder?.turnStart(frame)
             turns.onTurnStart(frame, backchannel)
             postTurns()
         }
 
         override fun onTurnEnd(start: Int, end: Int?, backchannel: Boolean, byItself: Boolean, r: Float) = guard("turn end") {
+            timer.event()
             turns.onTurnEnd(start, end, backchannel, byItself)
             postTurns()
         }
 
         override fun onAudio(samples: FloatArray) = guard("audio") {
+            timer.event()
             recorder?.audio(samples)
             turns.onAudio(samples.size)
             val level = rms(samples)
@@ -386,13 +401,18 @@ class DuplexHost(
         }
 
         override fun onInput(samples: FloatArray) = guard("input") {
+            timer.blockDone()
             recorder?.input(samples)
             inputTap?.let { tap -> guard("input tap") { tap(samples) } }
             val level = rms(samples)
             // Positions are a cached value; the stats about once a second.
             val stats = if (blocks++ % STATS_EVERY == 0) runCatching { c.stats }.getOrNull() else null
             val positions = c.positions
-            _live.update { it.copy(micLevel = level, positions = positions, stats = stats ?: it.stats) }
+            _live.update {
+                it.copy(micLevel = level, positions = positions, stats = stats ?: it.stats, stepMs = timer.averageMs, recentStepMs = timer.recentMs)
+            }
+            // Last: the engine runs this block as soon as onInput returns.
+            timer.blockStarts()
         }
 
         override fun onEnded(reason: EngineEnd, error: Throwable?) = guard("ended") {

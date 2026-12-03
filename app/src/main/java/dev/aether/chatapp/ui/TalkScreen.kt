@@ -380,7 +380,10 @@ private fun TalkMain(state: TalkUiState, actions: TalkActions) {
         }
         if (talk is TalkState.Talking) {
             state.heardProblem?.let { Notice(Icons.Outlined.WarningAmber, it) }
-            TalkMetrics(talkMetrics(state.live.stats, state.live.textTokens, state.live.turns, state.live.positions, state.live.contextLength, state.now - talk.startedAtMs))
+            val live = state.live
+            TalkMetrics(
+                talkMetrics(live.stats, live.textTokens, live.turns, live.positions, live.contextLength, state.now - talk.startedAtMs, live.stepMs, live.recentStepMs),
+            )
         }
         BottomBar(state, actions)
     }
@@ -484,10 +487,22 @@ data class TalkMetricsLine(
     val contextLength: Int,
     val underruns: Int,
     val micDropped: Long,
+    /** The engine's average step time (the app's measure), and over the last 2 s; 0 when not measured. */
+    val stepMs: Double = 0.0,
+    val recentStepMs: Double = 0.0,
 )
 
 /** [elapsedMs] of wall time; the text rate is over the seconds the model spoke its answers. */
-fun talkMetrics(stats: TalkStats, textTokens: Int, turns: List<TalkTurn>, positions: Int, contextLength: Int, elapsedMs: Long): TalkMetricsLine {
+fun talkMetrics(
+    stats: TalkStats,
+    textTokens: Int,
+    turns: List<TalkTurn>,
+    positions: Int,
+    contextLength: Int,
+    elapsedMs: Long,
+    stepMs: Double = 0.0,
+    recentStepMs: Double = 0.0,
+): TalkMetricsLine {
     val speaking = turns.filter { !it.backchannel }.sumOf { it.audioSamples } / 24_000.0
     return TalkMetricsLine(
         stepsPerSecond = if (elapsedMs > 0) stats.steps * 1000.0 / elapsedMs else 0.0,
@@ -498,6 +513,8 @@ fun talkMetrics(stats: TalkStats, textTokens: Int, turns: List<TalkTurn>, positi
         contextLength = contextLength,
         underruns = stats.underruns,
         micDropped = stats.micDropped,
+        stepMs = stepMs,
+        recentStepMs = recentStepMs,
     )
 }
 
@@ -507,12 +524,20 @@ private fun TalkMetrics(m: TalkMetricsLine) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
+        if (m.stepMs > 0) {
+            Text(
+                "step %.0f ms avg".format(m.stepMs) + (if (m.recentStepMs > 0) " · %.0f now".format(m.recentStepMs) else "") +
+                    " · of 80 ms · slowest %.0f".format(m.slowestMs),
+                style = MetaText,
+            )
+        }
         Text(
-            "%.1f/12.5 steps/s · %.1f%% late · slowest %.0f ms".format(m.stepsPerSecond, m.latePercent, m.slowestMs),
+            "%.1f/12.5 steps/s · %.1f%% late".format(m.stepsPerSecond, m.latePercent) +
+                (m.textTokensPerSecond?.let { " · speaking %.1f tok/s".format(it) } ?: ""),
             style = MetaText,
         )
         Text(
-            (m.textTokensPerSecond?.let { "text %.1f tok/s · ".format(it) } ?: "") +
+            (if (m.stepMs > 0) "" else "slowest step %.0f ms · ".format(m.slowestMs)) +
                 "${m.positions}/${m.contextLength} pos · ${m.underruns} underruns · ${m.micDropped} drops",
             style = MetaText,
         )
@@ -571,7 +596,7 @@ private fun EndCard(ended: TalkState.Ended, state: TalkUiState, actions: TalkAct
         }
         val r = ended.result
         if (r.stats.steps > 0) {
-            TalkMetrics(talkMetrics(r.stats, r.textTokens, r.turns, r.positions, r.contextLength, r.endedAtMs - r.startedAtMs))
+            TalkMetrics(talkMetrics(r.stats, r.textTokens, r.turns, r.positions, r.contextLength, r.endedAtMs - r.startedAtMs, r.stepMs))
         }
         state.heardProblem?.let { Notice(Icons.Outlined.WarningAmber, it) }
         if (r.turns.isNotEmpty() || state.heard.isNotEmpty()) Box(Modifier.weight(1f)) { Captions(r.turns, state.heard) }
