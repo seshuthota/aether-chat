@@ -336,8 +336,11 @@ interface ModelSettingsDao {
 }
 
 @Database(
-    entities = [ModelEntity::class, DownloadEntity::class, ConversationEntity::class, MessageEntity::class, ModelSettingsEntity::class],
-    version = 3,
+    entities = [
+        ModelEntity::class, DownloadEntity::class, ConversationEntity::class, MessageEntity::class, ModelSettingsEntity::class,
+        TalkEntity::class, TalkTurnEntity::class,
+    ],
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -346,6 +349,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun conversations(): ConversationDao
     abstract fun messages(): MessageDao
     abstract fun settings(): ModelSettingsDao
+    abstract fun talks(): TalkDao
 }
 
 /** The M3 tables; model and download tables are unchanged from version 1. */
@@ -387,3 +391,22 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/** Talk's history (M6, aether-chat-duplex.md 6.7): the talks and their turns. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        TALK_TABLES_SQL.forEach(db::execSQL)
+    }
+}
+
+/** As Room's exported schema 4 creates them (schemas/.../4.json), so the migration validates. */
+internal val TALK_TABLES_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `talks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAt` INTEGER NOT NULL, " +
+        "`endedAt` INTEGER NOT NULL, `endReason` TEXT NOT NULL, `frames` INTEGER NOT NULL, `contextLength` INTEGER NOT NULL, " +
+        "`filesVerified` INTEGER NOT NULL, `audioPath` TEXT)",
+    "CREATE TABLE IF NOT EXISTS `talk_turns` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `talkId` INTEGER NOT NULL, " +
+        "`turnIndex` INTEGER NOT NULL, `startFrame` INTEGER NOT NULL, `endFrame` INTEGER, `backchannel` INTEGER NOT NULL, " +
+        "`byItself` INTEGER NOT NULL, `text` TEXT NOT NULL, `speechFrames` INTEGER NOT NULL, " +
+        "FOREIGN KEY(`talkId`) REFERENCES `talks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE INDEX IF NOT EXISTS `index_talk_turns_talkId` ON `talk_turns` (`talkId`)",
+)

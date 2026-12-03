@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the talks' recordings are shared; never the models or the duplex files. -->
+<paths>
+    <files-path name="talks" path="talks/" />
+</paths>

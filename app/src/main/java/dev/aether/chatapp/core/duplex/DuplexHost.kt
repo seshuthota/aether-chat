@@ -55,6 +55,8 @@ data class TalkResult(
     val endedAtMs: Long,
     /** Whether the four files were the tested build (plan 4.1). */
     val filesTested: Boolean,
+    /** The talk's audio when recording was on (6.7), written by the history after the talk. */
+    val recording: TalkRecorder? = null,
 )
 
 sealed interface TalkState {
@@ -70,7 +72,11 @@ sealed interface TalkState {
     /** Opened and not started; [loadMs] is how long the open took. */
     data class Ready(val loadMs: Long, val filesTested: Boolean) : TalkState
 
-    data class Talking(val startedAtMs: Long) : TalkState
+    /**
+     * [guarded]: the headphones and the audio focus are watched (TalkGuard);
+     * only a device test without headphones turns it off.
+     */
+    data class Talking(val startedAtMs: Long, val guarded: Boolean = true) : TalkState
 
     /** [DuplexHost.stop] is waiting for the engine thread. */
     data object Stopping : TalkState
@@ -179,14 +185,22 @@ class DuplexHost(
         Result.success(Unit)
     }
 
-    /** Starts the live talk (microphone, engine, speaker). Needs RECORD_AUDIO and [TalkState.Ready]. */
-    suspend fun start(route: TalkRoute = TalkRoute()): Result<Unit> = lock.withLock {
+    /**
+     * Starts the live talk (microphone, engine, speaker). Needs RECORD_AUDIO
+     * and [TalkState.Ready]. [recorder] keeps the audio (off by default);
+     * [guarded] lets TalkGuard end the talk when the headphones go.
+     */
+    suspend fun start(
+        route: TalkRoute = TalkRoute(),
+        recorder: TalkRecorder? = null,
+        guarded: Boolean = true,
+    ): Result<Unit> = lock.withLock {
         val c = conversation
         if (c == null || _state.value !is TalkState.Ready) {
             return@withLock Result.failure(IllegalStateException("Open a talk first."))
         }
-        val listener = begin(c)
-        _state.value = TalkState.Talking(startedAt)
+        val listener = begin(c, recorder)
+        _state.value = TalkState.Talking(startedAt, guarded)
         try {
             withContext(io) { c.start(route) }
             Result.success(Unit)
@@ -288,18 +302,18 @@ class DuplexHost(
         engine.release()
     }
 
-    private fun begin(c: DuplexConversation): Listener {
+    private fun begin(c: DuplexConversation, recorder: TalkRecorder? = null): Listener {
         appReason = null
         ended = false
         startedAt = clock()
-        val listener = Listener(c)
+        val listener = Listener(c, recorder)
         _live.value = LiveTalk(positions = c.positions, contextLength = c.contextLength)
         c.events = listener
         return listener
     }
 
     /** The engine thread's side: copies what it needs and posts; never blocks, never throws. */
-    private inner class Listener(private val c: DuplexConversation) : DuplexEvents {
+    private inner class Listener(private val c: DuplexConversation, private val recorder: TalkRecorder?) : DuplexEvents {
         val turns = TurnAssembler(c::detokenize, clock)
         @Volatile var dead = false
         private var blocks = 0
@@ -315,6 +329,7 @@ class DuplexHost(
                 startedAtMs = startedAt,
                 endedAtMs = clock(),
                 filesTested = filesTested,
+                recording = recorder,
             )
         }
 
@@ -339,6 +354,7 @@ class DuplexHost(
         }
 
         override fun onTurnStart(frame: Int, backchannel: Boolean) = guard("turn start") {
+            recorder?.turnStart(frame)
             turns.onTurnStart(frame, backchannel)
             postTurns()
         }
@@ -349,12 +365,14 @@ class DuplexHost(
         }
 
         override fun onAudio(samples: FloatArray) = guard("audio") {
+            recorder?.audio(samples)
             turns.onAudio(samples.size)
             val level = rms(samples)
             _live.update { it.copy(outLevel = level) }
         }
 
         override fun onInput(samples: FloatArray) = guard("input") {
+            recorder?.input(samples)
             val level = rms(samples)
             // Positions are a cached value; the stats about once a second.
             val stats = if (blocks++ % STATS_EVERY == 0) runCatching { c.stats }.getOrNull() else null

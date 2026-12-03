@@ -79,6 +79,27 @@ class AppSettingsStore(context: Context) {
         data.edit { it[TALK_ADB_FOLDER] = value }
     }
 
+    /** Talk's context (decision 3): 4096 (about 2.5 minutes of talk) by default; 8192 is offered with a warning. */
+    val talkContext: Flow<Int> = data.data.map { it[TALK_CONTEXT] ?: 4096 }
+
+    suspend fun setTalkContext(value: Int) {
+        data.edit { it[TALK_CONTEXT] = value }
+    }
+
+    /** Talk's murmurs (decision 6): on, the reference's champion. */
+    val talkBackchannels: Flow<Boolean> = data.data.map { it[TALK_BACKCHANNELS] ?: true }
+
+    suspend fun setTalkBackchannels(value: Boolean) {
+        data.edit { it[TALK_BACKCHANNELS] = value }
+    }
+
+    /** Whether a talk's audio is kept with its history (decision 4): off. It is the user's voice. */
+    val talkRecord: Flow<Boolean> = data.data.map { it[TALK_RECORD] ?: false }
+
+    suspend fun setTalkRecord(value: Boolean) {
+        data.edit { it[TALK_RECORD] = value }
+    }
+
     private companion object {
         val ALLOW_MOBILE = booleanPreferencesKey("allow_mobile_downloads")
         val SHOW_STATS = booleanPreferencesKey("show_chat_stats")
@@ -88,5 +109,8 @@ class AppSettingsStore(context: Context) {
         val BACKENDS_RULES = intPreferencesKey("model_backends_rules")
         val DUPLEX_LICENSE = longPreferencesKey("duplex_license_accepted_at")
         val TALK_ADB_FOLDER = booleanPreferencesKey("talk_adb_folder")
+        val TALK_CONTEXT = intPreferencesKey("talk_context")
+        val TALK_BACKCHANNELS = booleanPreferencesKey("talk_backchannels")
+        val TALK_RECORD = booleanPreferencesKey("talk_record")
     }
 }

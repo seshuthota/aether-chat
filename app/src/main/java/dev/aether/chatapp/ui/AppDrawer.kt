@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +69,7 @@ data class DrawerActions(
     val onNewChat: () -> Unit = {},
     val onOpenChat: (Long) -> Unit = {},
     val onModels: () -> Unit = {},
+    val onTalk: () -> Unit = {},
     val onAbout: () -> Unit = {},
     val onRename: (Long, String) -> Unit = { _, _ -> },
     val onDelete: (Long) -> Unit = {},
@@ -116,6 +118,7 @@ fun DrawerContent(
             detail = if (modelCount == 0) "none yet" else "$modelCount on this phone",
             onClick = actions.onModels,
         )
+        DrawerRow(Icons.Outlined.RecordVoiceOver, "Talk", detail = "voice, research model", onClick = actions.onTalk)
         HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         if (summaries.any { it.lastMessage != null } || query.isNotEmpty()) {
             SearchField(query, actions.onQuery)

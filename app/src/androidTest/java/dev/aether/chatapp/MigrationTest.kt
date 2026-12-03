@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.aether.chatapp.core.data.AppDatabase
 import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
+import dev.aether.chatapp.core.data.MIGRATION_3_4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +67,38 @@ class MigrationTest {
                 cursor.moveToNext()
                 assertEquals("old", cursor.getString(0))
                 assertEquals(1, cursor.getInt(1))
+            }
+        }
+    }
+
+    /** Talk's history (M6): the two tables arrive empty and every chat stays. */
+    @Test
+    fun migratesFrom3To4() {
+        helper.createDatabase(db, 3).apply {
+            execSQL(
+                "INSERT INTO conversations (id, title, modelId, modelName, systemPrompt, createdAt, updatedAt, trimmed) " +
+                    "VALUES (1, 'Chess', NULL, NULL, NULL, 1, 1, 0)",
+            )
+            close()
+        }
+        helper.runMigrationsAndValidate(db, 4, true, MIGRATION_3_4).use { database ->
+            database.query("SELECT COUNT(*) FROM conversations").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
+            }
+            database.execSQL(
+                "INSERT INTO talks (startedAt, endedAt, endReason, frames, contextLength, filesVerified, audioPath) " +
+                    "VALUES (1, 2, 'STOPPED', 131, 4096, 1, NULL)",
+            )
+            database.execSQL(
+                "INSERT INTO talk_turns (talkId, turnIndex, startFrame, endFrame, backchannel, byItself, text, speechFrames) " +
+                    "VALUES (1, 0, 58, 118, 0, 1, 'Canberra.', 60)",
+            )
+            database.execSQL("PRAGMA foreign_keys = ON")
+            database.execSQL("DELETE FROM talks")
+            database.query("SELECT COUNT(*) FROM talk_turns").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("a talk's turns go with it", 0, cursor.getInt(0))
             }
         }
     }

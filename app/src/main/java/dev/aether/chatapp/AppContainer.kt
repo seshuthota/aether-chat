@@ -12,13 +12,16 @@ import dev.aether.chatapp.core.data.AppSettingsStore
 import dev.aether.chatapp.core.data.ConversationRepository
 import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
+import dev.aether.chatapp.core.data.MIGRATION_3_4
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.ModelRepository
 import dev.aether.chatapp.core.data.TokenStore
 import android.app.ActivityManager
 import dev.aether.chatapp.core.duplex.AarDuplex
 import dev.aether.chatapp.core.duplex.DuplexFiles
+import dev.aether.chatapp.core.duplex.AudioRoute
 import dev.aether.chatapp.core.duplex.DuplexHost
+import dev.aether.chatapp.core.duplex.TalkHistory
 import dev.aether.chatapp.core.engine.EngineHost
 import dev.aether.chatapp.core.models.catalog.Catalog
 import dev.aether.chatapp.core.models.catalog.CatalogModel
@@ -42,7 +45,7 @@ class AppContainer(context: Context) {
 
     val engine = EngineHost(appContext.filesDir)
     val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "aether.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
         .build()
     val tokenStore = TokenStore(appContext)
     val appSettings = AppSettingsStore(appContext)
@@ -116,6 +119,12 @@ class AppContainer(context: Context) {
         },
     )
 
+    /** The phone's headphones, for Talk's Start and its guard (6.5). */
+    val audioRoute: AudioRoute by lazy { AudioRoute(appContext) }
+
+    /** Past talks (Room v4) and their recordings in filesDir/talks/. */
+    val talkHistory = TalkHistory(database.talks(), File(appContext.filesDir, "talks"))
+
     init {
         scope.launch {
             tokenStore.load()
@@ -158,11 +167,11 @@ class AetherChatApp : Application() {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
         )
         // A talk is held in the foreground by its own service (microphone type).
-        dev.aether.chatapp.core.duplex.TalkService.watch(
-            this,
-            container.duplexHost,
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
-        )
+        val main = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+        dev.aether.chatapp.core.duplex.TalkService.watch(this, container.duplexHost, main)
+        // Unplugged headphones or a lost audio focus end a talk; every talk is kept.
+        dev.aether.chatapp.core.duplex.TalkGuard.watch(this, container.duplexHost, container.audioRoute, main)
+        container.talkHistory.watch(container.duplexHost, scope)
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : androidx.lifecycle.DefaultLifecycleObserver {
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,8 +29,9 @@ import org.junit.runner.RunWith
  * alive, the engine is released, and `liveStats` counted the steps.
  *
  * Uses the app's own DuplexHost (the service watches that one) with the
- * engine tests' files. The speaker plays whatever the model says: run it
- * with headphones plugged in, or expect a murmur in the room.
+ * engine tests' files, and deletes the history row the talk leaves. The
+ * speaker plays whatever the model says: run it with headphones plugged
+ * in, or expect a murmur in the room.
  */
 @RunWith(AndroidJUnit4::class)
 class TalkServiceDeviceTest {
@@ -47,9 +49,11 @@ class TalkServiceDeviceTest {
         // Android 14+ starts a microphone service only while the app is visible.
         val activity = ActivityScenario.launch(MainActivity::class.java)
         val host = container.duplexHost
+        var startedAt: Long? = null
         try {
             host.open(TalkOptions(), paths = DuplexTestFiles.paths).getOrThrow()
-            host.start(TalkRoute()).getOrThrow()
+            // Unguarded: the test may run without headphones, which would end a guarded talk at once.
+            host.start(TalkRoute(), guarded = false).getOrThrow()
             assertTrue(host.state.value is TalkState.Talking)
             withTimeout(10_000) { TalkService.running.first { it } }
             assertTrue("a talk holds the engine", container.engine.reserved)
@@ -65,6 +69,7 @@ class TalkServiceDeviceTest {
 
             host.stop()
             val ended = host.state.value as TalkState.Ended
+            startedAt = ended.result.startedAtMs
             // The model may close the talk by itself; it must not fail or lose the microphone.
             assertTrue("ended ${ended.reason}: ${ended.error}", ended.reason == TalkEnd.STOPPED || ended.reason == TalkEnd.CLOSED)
             assertNull(ended.error)
@@ -76,6 +81,13 @@ class TalkServiceDeviceTest {
             assertEquals(emptyList<String>(), aarThreads())
             assertFalse("the engine is released", container.engine.reserved)
         } finally {
+            // The app's history keeps every ended talk: take this test's out again.
+            startedAt?.let { at ->
+                val saved = withTimeoutOrNull(5_000) {
+                    container.talkHistory.summaries.first { list -> list.any { it.startedAt == at } }
+                }
+                saved?.filter { it.startedAt == at }?.forEach { container.talkHistory.delete(it.id) }
+            }
             host.close()
             host.dismiss()
             activity.close()

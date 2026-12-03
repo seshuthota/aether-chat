@@ -388,6 +388,31 @@ class DuplexHostTest {
         assertEquals(1L, live.stats.lateSteps)
     }
 
+    @Test
+    fun aRecordingGetsTheTalksAudio() = runBlocking {
+        val r = rig()
+        r.host.open()
+        val recorder = TalkRecorder(4096)
+        r.host.start(recorder = recorder)
+        r.events.onInput(FloatArray(1280) { 0.1f })
+        r.events.onTurnStart(3, false)
+        r.events.onAudio(FloatArray(1920) { 0.2f })
+        r.events.onTurnEnd(3, 4, false, true, 0.9f)
+        r.conversation.end(EngineEnd.CLOSED)
+        val ended = r.host.state.value as TalkState.Ended
+        assertTrue(ended.result.recording === recorder)
+        assertEquals(1920, recorder.micAt24k().size)
+        assertEquals(4 * 1920, recorder.modelChannel().size)
+    }
+
+    @Test
+    fun aTalkIsGuardedUnlessTheCallerSaysOtherwise() = runBlocking {
+        val r = rig()
+        r.host.open()
+        r.host.start(guarded = false)
+        assertEquals(TalkState.Talking(1_000, guarded = false), r.host.state.value)
+    }
+
     // ------------------------------------------------------------ the file path
 
     @Test

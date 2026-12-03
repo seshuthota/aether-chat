@@ -85,6 +85,12 @@ class TalkService : Service() {
         return START_NOT_STICKY
     }
 
+    /** The app swiped away from recents: end the talk cleanly (T5) rather than leave it running unseen. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        scope.launch { host.stop(TalkEnd.STOPPED) }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null

@@ -30,7 +30,7 @@ interface DuplexEvents {
 /** Where a talk's audio goes ([Duplex.start]'s `input` / `output`; null leaves it to the system). */
 data class TalkRoute(val input: AudioDeviceInfo? = null, val output: AudioDeviceInfo? = null)
 
-/** What a talk is opened with (6.3): context 4096 (about 2.7 minutes), f16 KV, all eight cores. */
+/** What a talk is opened with (6.3): context 4096 (about 2.5 minutes of talk), f16 KV, all eight cores. */
 data class TalkOptions(
     val context: Int = 4096,
     val kvF16: Boolean = true,

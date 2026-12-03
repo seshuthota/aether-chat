@@ -29,6 +29,7 @@ import dev.aether.chatapp.ui.ChatsViewModel
 import dev.aether.chatapp.ui.DrawerActions
 import dev.aether.chatapp.ui.DrawerContent
 import dev.aether.chatapp.ui.LibraryScreen
+import dev.aether.chatapp.ui.TalkScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
                 val chatsState by chats.state.collectAsStateWithLifecycle()
                 var current by rememberSaveable { mutableStateOf<Long?>(null) }
                 var library by rememberSaveable { mutableStateOf(false) }
+                var talk by rememberSaveable { mutableStateOf(false) }
                 var about by rememberSaveable { mutableStateOf(false) }
                 val drawer = rememberDrawerState(DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
@@ -60,7 +62,10 @@ class MainActivity : ComponentActivity() {
                     chats.create { current = it }
                 }
 
-                if (library) {
+                if (talk) {
+                    BackHandler { talk = false }
+                    TalkScreen(onBack = { talk = false })
+                } else if (library) {
                     BackHandler { library = false }
                     LibraryScreen(
                         onBack = { library = false },
@@ -94,6 +99,10 @@ class MainActivity : ComponentActivity() {
                                         onModels = {
                                             scope.launch { drawer.close() }
                                             library = true
+                                        },
+                                        onTalk = {
+                                            scope.launch { drawer.close() }
+                                            talk = true
                                         },
                                         onAbout = { about = true },
                                         onRename = chats::rename,
