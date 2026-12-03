@@ -19,4 +19,10 @@
 
 # Rhino loads its own classes by name. The code sandbox is a separate process.
 -keep class org.mozilla.javascript.** { *; }
+# Kept whole, Rhino's desktop tools (the Swing debugger, java.beans helpers)
+# reference AWT, Swing and java.beans, which Android lacks; the sandbox never
+# loads them. Without these R8 stops the release build on missing classes.
+-dontwarn java.awt.**
+-dontwarn java.beans.**
+-dontwarn javax.swing.**
 -keep class dev.aether.chatapp.core.agent.CodeSandboxService { *; }
