@@ -90,6 +90,7 @@ import dev.aether.chatapp.core.data.TalkSummary
 import dev.aether.chatapp.core.duplex.DuplexRole
 import dev.aether.chatapp.core.duplex.FileState
 import dev.aether.chatapp.core.duplex.RouteState
+import dev.aether.chatapp.core.duplex.TalkDevice
 import dev.aether.chatapp.core.duplex.TalkEnd
 import dev.aether.chatapp.core.duplex.TalkState
 import dev.aether.chatapp.core.duplex.TalkTurn
@@ -117,6 +118,7 @@ data class TalkActions(
     val onAdbFolder: (Boolean) -> Unit = {},
     val onBluetooth: (Boolean) -> Unit = {},
     val onTranscribe: (Boolean) -> Unit = {},
+    val onDevice: (TalkDevice) -> Unit = {},
     val onOpenTalk: (TalkSummary) -> Unit = {},
     val onCloseTalk: () -> Unit = {},
     val onDeleteTalk: (Long) -> Unit = {},
@@ -180,6 +182,7 @@ fun TalkScreen(vm: TalkViewModel = viewModel(), onBack: () -> Unit) {
             onAdbFolder = { vm.setAdbFolder(it) },
             onBluetooth = { vm.setBluetooth(it) },
             onTranscribe = { vm.setTranscribe(it) },
+            onDevice = { vm.setDevice(it) },
             onOpenTalk = vm::openTalk,
             onCloseTalk = vm::closeTalk,
             onDeleteTalk = vm::deleteTalk,
@@ -673,6 +676,23 @@ private fun TalkSettingsDialog(state: TalkUiState, actions: TalkActions, onDismi
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = state.settings.context == value, onClick = { actions.onContext(value) })
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Run the model on", style = MaterialTheme.typography.titleSmall)
+                Text("Takes effect at the next talk. The panel under a talk shows where it ran.", style = MetaText)
+                for ((value, label) in listOf(
+                    TalkDevice.AUTO to "Automatic: the GPU if it opens, else the CPU",
+                    TalkDevice.GPU to "GPU",
+                    TalkDevice.CPU to "CPU",
+                    TalkDevice.DSP to "DSP (Hexagon NPU)",
+                )) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { actions.onDevice(value) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = state.settings.device == value, onClick = { actions.onDevice(value) })
                         Text(label, style = MaterialTheme.typography.bodyMedium)
                     }
                 }

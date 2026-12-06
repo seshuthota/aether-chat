@@ -111,7 +111,7 @@ class AppContainer(context: Context) {
     val duplexHost: DuplexHost = DuplexHost(
         engine = engine,
         files = { duplexFiles.check() },
-        opener = AarDuplex.opener,
+        opener = AarDuplex.opener(appContext.filesDir.path),
         availableMemory = {
             ActivityManager.MemoryInfo()
                 .also { appContext.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }

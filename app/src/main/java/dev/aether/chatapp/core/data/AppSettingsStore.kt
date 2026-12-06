@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -93,6 +94,13 @@ class AppSettingsStore(context: Context) {
         data.edit { it[TALK_TRANSCRIBE] = value }
     }
 
+    /** Where Talk runs the model: a [dev.aether.chatapp.core.duplex.TalkDevice] name; AUTO by default. */
+    val talkDevice: Flow<String> = data.data.map { it[TALK_DEVICE] ?: "AUTO" }
+
+    suspend fun setTalkDevice(value: String) {
+        data.edit { it[TALK_DEVICE] = value }
+    }
+
     /** Talk's context (decision 3): 4096 (about 2.5 minutes of talk) by default; 8192 is offered with a warning. */
     val talkContext: Flow<Int> = data.data.map { it[TALK_CONTEXT] ?: 4096 }
 
@@ -126,6 +134,7 @@ class AppSettingsStore(context: Context) {
         val TALK_BLUETOOTH = booleanPreferencesKey("talk_bluetooth")
         val TALK_TRANSCRIBE = booleanPreferencesKey("talk_transcribe")
         val TALK_CONTEXT = intPreferencesKey("talk_context")
+        val TALK_DEVICE = stringPreferencesKey("talk_device")
         val TALK_BACKCHANNELS = booleanPreferencesKey("talk_backchannels")
         val TALK_RECORD = booleanPreferencesKey("talk_record")
     }

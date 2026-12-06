@@ -30,12 +30,20 @@ interface DuplexEvents {
 /** Where a talk's audio goes ([Duplex.start]'s `input` / `output`; null leaves it to the system). */
 data class TalkRoute(val input: AudioDeviceInfo? = null, val output: AudioDeviceInfo? = null)
 
+/**
+ * Where the model's steps run ([Duplex.Device], in order). [AUTO]: the engine
+ * picks the GPU where it opens, else the CPU. The ear and the speech stay on
+ * the CPU's cores whatever this is.
+ */
+enum class TalkDevice { AUTO, CPU, GPU, DSP }
+
 /** What a talk is opened with (6.3): context 4096 (about 2.5 minutes of talk), f16 KV, all eight cores. */
 data class TalkOptions(
     val context: Int = 4096,
     val kvF16: Boolean = true,
     val cores: String = "0-7",
     val backchannels: Boolean = true,
+    val device: TalkDevice = TalkDevice.AUTO,
 )
 
 /**
@@ -120,8 +128,8 @@ class AarDuplex(private val duplex: Duplex) : DuplexConversation {
     }
 
     companion object {
-        /** The real opener: [Duplex.open] with the talk's options. */
-        val opener = DuplexOpener { paths, o ->
+        /** The real opener: [Duplex.open] with the talk's options; [dspDir] is where the DSP's library is written. */
+        fun opener(dspDir: String? = null) = DuplexOpener { paths, o ->
             AarDuplex(
                 Duplex.open(
                     model = paths.model.path,
@@ -131,6 +139,8 @@ class AarDuplex(private val duplex: Duplex) : DuplexConversation {
                     context = o.context,
                     kvCache = if (o.kvF16) Duplex.KvCache.F16 else Duplex.KvCache.F32,
                     backchannels = o.backchannels,
+                    device = Duplex.Device.entries[o.device.ordinal],
+                    dspDir = dspDir,
                 ),
             )
         }

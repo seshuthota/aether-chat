@@ -13,6 +13,7 @@ import dev.aether.chatapp.core.duplex.ImportResult
 import dev.aether.chatapp.core.duplex.LiveTalk
 import dev.aether.chatapp.core.duplex.RouteState
 import dev.aether.chatapp.core.duplex.TalkEnd
+import dev.aether.chatapp.core.duplex.TalkDevice
 import dev.aether.chatapp.core.duplex.TalkOptions
 import dev.aether.chatapp.core.duplex.HeardLine
 import dev.aether.chatapp.core.duplex.TalkRecorder
@@ -44,6 +45,7 @@ data class TalkSettings(
     val bluetooth: Boolean = false,
     /** Android's on-device recognizer writes down what the user says. */
     val transcribe: Boolean = true,
+    val device: TalkDevice = TalkDevice.AUTO,
 )
 
 /** A past talk opened from the history. */
@@ -113,6 +115,12 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch { transcriber.lines.collect { l -> _state.update { it.copy(heard = l) } } }
         viewModelScope.launch { transcriber.problem.collect { p -> _state.update { it.copy(heardProblem = p) } } }
+        viewModelScope.launch {
+            settingsStore.talkDevice.collect { v ->
+                val d = TalkDevice.entries.firstOrNull { it.name == v } ?: TalkDevice.AUTO
+                _state.update { it.copy(settings = it.settings.copy(device = d)) }
+            }
+        }
         viewModelScope.launch { settingsStore.talkTranscribe.collect { v -> _state.update { it.copy(settings = it.settings.copy(transcribe = v)) } } }
         viewModelScope.launch {
             host.live.collect { live ->
@@ -201,6 +209,8 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
     fun setBackchannels(value: Boolean) = viewModelScope.launch { settingsStore.setTalkBackchannels(value) }
     fun setRecord(value: Boolean) = viewModelScope.launch { settingsStore.setTalkRecord(value) }
 
+    fun setDevice(value: TalkDevice) = viewModelScope.launch { settingsStore.setTalkDevice(value.name) }
+
     fun setTranscribe(value: Boolean) = viewModelScope.launch { settingsStore.setTalkTranscribe(value) }
 
     fun setBluetooth(value: Boolean) = viewModelScope.launch { settingsStore.setTalkBluetooth(value) }
@@ -219,7 +229,7 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
         talkScope.launch {
             host.dismiss()
             val s = _state.value.settings
-            val options = TalkOptions(context = s.context, backchannels = s.backchannels)
+            val options = TalkOptions(context = s.context, backchannels = s.backchannels, device = s.device)
             if (host.open(options).isFailure) return@launch
             val route = withContext(Dispatchers.Default) { container.audioRoute.routeFor(headset) }
             hotWindow.clear()

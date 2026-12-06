@@ -53,7 +53,7 @@ class DuplexHostDeviceTest {
             adbDir = { DuplexTestFiles.linkedFolder(File(context.cacheDir, "duplex-test-adb")) },
             licenseAccepted = { true },
         )
-        val host = DuplexHost(engine, files = { files.check() }, opener = AarDuplex.opener, availableMemory = ::availMem)
+        val host = DuplexHost(engine, files = { files.check() }, opener = AarDuplex.opener(), availableMemory = ::availMem)
         try {
             val set = files.check()
             assertTrue("the phone's files are the tested build (plan 4.1): ${set.states}", set.tested)
