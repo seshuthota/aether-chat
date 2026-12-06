@@ -61,6 +61,8 @@ data class TalkResult(
     val textTokens: Int = 0,
     /** The engine's average step time ([StepTimer]), in ms. */
     val stepMs: Double = 0.0,
+    /** Where the LM ran ([DuplexConversation.device]). */
+    val device: String = "",
 )
 
 sealed interface TalkState {
@@ -104,6 +106,8 @@ data class LiveTalk(
     /** The engine's step time ([StepTimer]): the talk's average and the last 2 s, in ms of the 80 a step has. */
     val stepMs: Double = 0.0,
     val recentStepMs: Double = 0.0,
+    /** Where the LM runs ([DuplexConversation.device]): the engine picks the GPU where it opens. */
+    val device: String = "",
 )
 
 /**
@@ -322,7 +326,9 @@ class DuplexHost(
         ended = false
         startedAt = clock()
         val listener = Listener(c, recorder)
-        _live.value = LiveTalk(positions = c.positions, contextLength = c.contextLength)
+        val device = runCatching { c.device }.getOrDefault("")
+        runCatching { Log.i(TAG, "talk opened on the $device") } // not mocked in the JVM tests
+        _live.value = LiveTalk(positions = c.positions, contextLength = c.contextLength, device = device)
         c.events = listener
         return listener
     }
@@ -349,6 +355,7 @@ class DuplexHost(
                 recording = recorder,
                 textTokens = textTokens,
                 stepMs = timer.also { it.blockDone() }.averageMs,
+                device = runCatching { c.device }.getOrDefault(""),
             )
         }
 

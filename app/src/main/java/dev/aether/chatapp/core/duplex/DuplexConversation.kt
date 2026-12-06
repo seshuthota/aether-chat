@@ -62,6 +62,9 @@ interface DuplexConversation {
     val positions: Int
     val contextLength: Int
     val stats: TalkStats
+
+    /** Where the LM's steps run, as the engine chose it: "CPU", "GPU" or "DSP". */
+    val device: String get() = "CPU"
 }
 
 /** Opens a conversation on the four files; seconds and about 1.35 GB. */
@@ -87,6 +90,7 @@ class AarDuplex(private val duplex: Duplex) : DuplexConversation {
     override fun close() = duplex.close()
     override val positions: Int get() = duplex.positions
     override val contextLength: Int get() = duplex.contextLength
+    override val device: String get() = duplex.device.name
     override val stats: TalkStats
         get() = duplex.liveStats.let {
             TalkStats(it.steps, it.lateSteps, it.maxStepMs, it.micDropped, it.audioDropped, it.underruns)
