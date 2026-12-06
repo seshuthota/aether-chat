@@ -356,7 +356,20 @@ class DuplexHost(
                 textTokens = textTokens,
                 stepMs = timer.also { it.blockDone() }.averageMs,
                 device = runCatching { c.device }.getOrDefault(""),
+            ).also(::logSummary)
+        }
+
+        /** One line a talk, for comparing devices from `adb logcat -s DuplexHost`. */
+        private fun logSummary(r: TalkResult) {
+            val st = r.stats
+            val secs = (r.endedAtMs - r.startedAtMs) / 1000.0
+            val speaking = r.turns.filter { !it.backchannel }.sumOf { it.audioSamples } / 24_000.0
+            val line = "talk summary: device=%s seconds=%.1f frames=%d steps=%d late=%d (%.1f%%) stepAvgMs=%.1f slowestMs=%.1f underruns=%d micDropped=%d audioDropped=%d positions=%d/%d turns=%d speakingSeconds=%.1f textTokens=%d".format(
+                r.device, secs, r.frames, st.steps, st.lateSteps, if (st.steps > 0) st.lateSteps * 100.0 / st.steps else 0.0,
+                r.stepMs, st.maxStepMs, st.underruns, st.micDropped, st.audioDropped, r.positions, r.contextLength,
+                r.turns.count { !it.backchannel }, speaking, r.textTokens,
             )
+            runCatching { Log.i(TAG, line) } // not mocked in the JVM tests
         }
 
         private inline fun guard(what: String, block: () -> Unit) {
