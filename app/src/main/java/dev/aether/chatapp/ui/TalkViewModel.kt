@@ -228,7 +228,7 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
             val talking = host.state.value as? TalkState.Talking
             if (started.isSuccess && talking != null && s.transcribe) {
                 host.inputTap = transcriber::feed
-                transcriber.start(talking.startedAtMs)
+                transcriber.start()
             }
         }
     }

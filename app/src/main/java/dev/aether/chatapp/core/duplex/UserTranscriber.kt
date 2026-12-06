@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** What the user said, as Android's recognizer heard it: [atMs] from the talk's start. */
+/** What the user said, as Android's recognizer heard it: [atMs] where the voice began, on the talk's audio clock. */
 data class HeardLine(val id: Int, val atMs: Long, val text: String, val final: Boolean)
 
 /**
@@ -56,7 +56,8 @@ class UserTranscriber(private val context: Context) {
 
     @Volatile private var running = false
     private var writer: Thread? = null
-    private var startedAtMs = 0L
+    private val onsets = SpeechOnsets(SAMPLE_RATE)
+    private var lastLineAtMs = -1L
     private var nextId = 0
     private var openLine: HeardLine? = null
     private var restarts = 0
@@ -66,14 +67,15 @@ class UserTranscriber(private val context: Context) {
         private set
 
     @MainThread
-    fun start(talkStartedAtMs: Long) {
+    fun start() {
         if (running) return
         if (!available(context)) {
             _problem.value = "Android's on-device speech recognition is not available on this phone."
             return
         }
         running = true
-        startedAtMs = talkStartedAtMs
+        onsets.reset()
+        lastLineAtMs = -1L
         _lines.value = emptyList()
         _problem.value = null
         queue.clear()
@@ -84,6 +86,7 @@ class UserTranscriber(private val context: Context) {
     /** One microphone block (16 kHz mono f32), from the engine thread. */
     fun feed(samples: FloatArray) {
         if (!running) return
+        onsets.block(samples)
         val bytes = ByteArray(samples.size * 2)
         for (i in samples.indices) {
             val s = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt()
@@ -160,12 +163,13 @@ class UserTranscriber(private val context: Context) {
         runCatching { o?.close() }
     }
 
-    private fun now(): Long = System.currentTimeMillis() - startedAtMs
+    /** A new line's time: when the voice began in the audio, not when the words arrived. */
+    private fun lineAt(): Long = onsets.lineStart(lastLineAtMs).also { lastLineAtMs = it }
 
     @MainThread
     private fun partial(text: String) {
         if (text.isBlank()) return
-        val line = openLine?.copy(text = text) ?: HeardLine(nextId++, now(), text, final = false)
+        val line = openLine?.copy(text = text) ?: HeardLine(nextId++, lineAt(), text, final = false)
         openLine = line
         _lines.update { list -> list.filter { it.id != line.id } + line }
     }
@@ -178,7 +182,7 @@ class UserTranscriber(private val context: Context) {
             if (open != null) _lines.update { list -> list.filter { it.id != open.id } }
             return
         }
-        val line = (open ?: HeardLine(nextId++, now(), text, final = true)).copy(text = text, final = true)
+        val line = (open ?: HeardLine(nextId++, lineAt(), text, final = true)).copy(text = text, final = true)
         _lines.update { list -> list.filter { it.id != line.id } + line }
     }
 
