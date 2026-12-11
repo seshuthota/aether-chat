@@ -135,11 +135,16 @@ Life on a phone (T5):
       were removed.", and nothing comes out of the speaker.
 - [ ] Plug headphones in during a speaker talk: the talk goes on, on
       the speaker, until it ends.
-- [ ] A talk on the phone's speaker (no headphones): the bottom bar says
+- [x] A talk on the phone's speaker (no headphones): the bottom bar says
       "Phone speaker and microphone". Talk at normal volume: the model
       answers you and does not answer its own voice. Write down whether
       it ever hears itself, and at what volume. After the talk, music
       plays at its usual volume (communication mode was left).
+      2026-12-11, iQOO 13 (Bluetooth buds connected, so also the
+      Bluetooth-to-speaker fallback): worked fine by ear. 69 s on the
+      GPU, 3 turns, 29 late steps (3.4 %), step 54.6 ms average,
+      2 underruns; the microphone opened as VOICE_COMMUNICATION and
+      communication mode was left at the end.
 - [ ] An incoming call (focus loss) ends the talk with "Interrupted by a
       call or another app."
 - [ ] Another app starts playing audio (music, a video): the talk ends
