@@ -92,6 +92,15 @@ if adb shell "[ -f $duplex/duplex.json ]" 2>/dev/null; then
 else
     echo "duplex files: none in $duplex; the Talk device tests will SKIP (aether-infer/scripts/duplex-phone.sh)"
 fi
+# MoeDeviceTest (docs/moe.md X0) reads MiniCPM5, its expert pack and its
+# predictor where the engine's scripts leave them; made readable here.
+moe=/data/local/tmp/aether/MiniCPM5-15B-A2.5B-Q4_K_M.gguf
+if adb shell "[ -f $moe ]" 2>/dev/null; then
+    adb shell "chmod 755 /data/local/tmp/aether && chmod a+r /data/local/tmp/aether/MiniCPM5-*" >/dev/null 2>&1 || true
+    echo "MiniCPM5 files: /data/local/tmp/aether (MoeDeviceTest runs)"
+else
+    echo "MiniCPM5 files: none; MoeDeviceTest will SKIP"
+fi
 # Long replies (reasoning on one core) take minutes: with the screen off,
 # the cached-app freezer stops the test process (do_freezer_trap) and the
 # run hangs. Keep the screen on for the run and restore the setting after.

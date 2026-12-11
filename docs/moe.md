@@ -47,7 +47,8 @@ the tokens.
    (8.2 GB + 10 %). Until it is built the model can still load from its own
    file (slower), and says so.
 3. **The expert cache: 2000 MB by default, 3000 MB when the phone has the
-   memory** (decided at load from `MemoryInfo.availMem`; a setting per
+   memory** (X0: 3500 MB measured +5.5 % over 3000 at 4.5 GB PSS; offered
+   when free memory allows, awaiting seshu's call on the default) (decided at load from `MemoryInfo.availMem`; a setting per
    model overrides it). Below about 1 GB the engine is not worth running:
    refuse with a message.
 4. **CPU only.** GPU decode with the cache is the engine's M3, not done. The
@@ -79,6 +80,38 @@ killer, vivo's freezer, the chat's own memory. Before building screens:
   another app opened in between. Results go into this file.
 - **Gate:** if the app is killed or far slower than the engine's numbers,
   stop and find out why before building on it.
+
+### X0 results (2026-12-12, iQOO 13, on battery, engine 4b0b2d1)
+
+`MoeDeviceTest`, inside the app's process: the model with `openExperts`,
+cores 2-7, context 2048, a 65-token prompt, 256 greedy tokens, thinking
+off. **Every setup gave the same reply, word for word**, and the app was
+never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the phone).
+
+| Setup | Decode tok/s | Expert hits | Flash read a token | App PSS | Engine's number |
+| --- | --- | --- | --- | --- | --- |
+| pack + predictor, 2000 MB | 11.5-11.6 | 89.9 % | 232 MB | 3.1 GB | ~12.3 |
+| pack + predictor, 3000 MB | 15.6-16.3 | 92.6 % | 137 MB | 4.0 GB | ~16-17 |
+| pack + predictor, 3500 MB | 17.2-17.8 | 93.6 % | 104 MB | 4.5 GB | - |
+| pack, no predictor, 2000 MB | 10.6 | 82.8 % | 238 MB | 3.0 GB | - |
+| predictor, no pack, 2000 MB (cool start) | 9.5 | 89.8 % | 239 MB | 3.1 GB | ~10 |
+
+- **Within the engine's numbers**: the gate holds.
+- The predictor: +7 points of hits, about +10 % decode. The pack: +22 %.
+- Memory: PSS is the cache plus about 1 GB (the resident core and a 2048
+  KV cache; the app itself ~0.1-0.25 GB). Load takes 0.6-1.1 s; the cache
+  fills during the first reply.
+- Every MB of cache counts: 3000 -> 3500 is -24 % flash reads and +5.5 %
+  decode, measured with 3500 second (starting hotter).
+- **Heat:** 41 -> 69 C in two runs of about a minute each. Runs compared
+  need the same start temperature; an order with heat against the winner.
+  A long chat will throttle: X6 measures tok/s after 5-10 minutes.
+- **Screen off kills it:** on battery `svc power stayon` does nothing; the
+  screen timed out, the phone entered Doze and decode fell to 0.55 tok/s.
+  The test keeps the screen on (`FLAG_KEEP_SCREEN_ON`). The app has to
+  decide what a MoE reply does with the screen off (X3).
+- Prompt speed (19-27 tok/s here) is a cold cache on a short prompt, not
+  comparable with the engine's 60 at 512; X6 measures long prompts.
 
 ### X1. Knowing the model
 
