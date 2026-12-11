@@ -1,0 +1,159 @@
+# MiniCPM5-15B-A2.5B in the app: the first mixture-of-experts model
+
+Written 2026-12-11 on `engine-minicpm5` (engine pinned at 4b0b2d1). The
+engine side is `../aether-infer/plans/minicpm5-moe.md`; its phone results
+are in `../Aether/results/minicpm5/`.
+
+## What is different about this model
+
+Every model in the app so far is one `.gguf` the engine maps whole. This
+one is 9.1 GB (Q4_K_M) against about 6 GB of free memory on the iQOO 13, so
+`Aether.open` on it maps more than the phone has. It is a mixture of
+experts: each layer has 160 experts and a token uses 16, so a token touches
+about 2.5B of the 15B weights. The engine keeps the rest of the model
+(~1 GB: attention, router, shared experts, embeddings) mapped, and reads
+experts from flash into a cache of a fixed size, which is what makes it
+run.
+
+A MiniCPM5 model in the app is three files, not one:
+
+| File | Size | From | Role |
+| --- | --- | --- | --- |
+| `MiniCPM5-15B-A2.5B-Q4_K_M.gguf` | 9,115,883,936 | `openbmb/MiniCPM5-15B-A2.5B-GGUF` | the model |
+| `MiniCPM5-15B-A2_5B-expert_prefetch_predictor.safetensors` | 35,395,232 | `openbmb/MiniCPM5-15B-A2.5B-Q4_K_M-LCO-GGUF` | the trained predictor: which experts the next layer will want, so the cache reads them ahead |
+| the expert pack (`.experts`) | 8,206,422,016 | written on the phone by `Aether.packExperts` | the same expert bytes laid out one read per expert |
+
+Both repos are Apache-2.0 and not gated. The predictor on the phone
+(`/data/local/tmp/aether/`) has the Hugging Face file's sha256
+(`fb16788d…`), and the phone's model is the GGUF repo's Q4_K_M byte count.
+The LCO repo's own GGUF (9,186,770,944 bytes) is a different file; the
+engine was measured with the plain Q4_K_M plus the LCO predictor.
+
+Engine numbers on the iQOO 13 (cores 2-7, from the pack, with the
+predictor): decode about 12-13 tok/s with a 2 GB cache, 16-17 with 3 GB;
+prompt about 60 tok/s. Without the predictor: about 10 % more flash reads
+and about 5-9 % slower. Without the pack: about 20 % slower. Same output
+in every case: the cache, the pack and the predictor change speed, never
+the tokens.
+
+## Decisions (defaults in bold, used until decided)
+
+1. **The predictor is required.** A MiniCPM5 model without its predictor
+   shows "needs its predictor" and does not load. (Seshu, 2026-12-11: "the
+   predictor is important and we need to have that".) A debug-build
+   switch can load without it, to measure the difference.
+2. **The pack is built automatically** once the model is in the library,
+   in the background with a notification, after a free-space check
+   (8.2 GB + 10 %). Until it is built the model can still load from its own
+   file (slower), and says so.
+3. **The expert cache: 2000 MB by default, 3000 MB when the phone has the
+   memory** (decided at load from `MemoryInfo.availMem`; a setting per
+   model overrides it). Below about 1 GB the engine is not worth running:
+   refuse with a message.
+4. **CPU only.** GPU decode with the cache is the engine's M3, not done. The
+   GPU and DSP chips do not show for this model.
+5. **Context 4096 by default** (KV at f32: 56 KiB a token, 224 MiB at
+   4096); 8192 allowed in the settings when memory allows.
+
+## Steps, each with its own check
+
+### X0. Learn on the phone first (gate)
+
+The engine measured all this from `adb shell` and its own sample app. The
+app is a different process: Android's limits for an app, the low-memory
+killer, vivo's freezer, the chat's own memory. Before building screens:
+
+- An instrumented test, `MoeDeviceTest`, run through `scripts/phone-test.sh`
+  (never gradle's connected tests), reading the three files from
+  `/data/local/tmp/aether/` (SKIPs if absent, like the Talk tests):
+  - `openExperts` with pack and predictor at 2000 and 3000 MB: load time,
+    PSS before and after, a 256-token reply's decode tok/s, the cache's
+    hit rate and MB read a token, and the reply text.
+  - The same without the predictor and without the pack: the numbers the
+    decisions above lean on, measured from inside the app.
+  - What `Aether.open` (all mapped) does to the app on this phone: whether
+    it is killed, and how fast it is if not. That decides whether a plain
+    load must be refused for MoE models, or only warned about.
+- **Check:** pack + predictor at 2000 MB gives about the engine's numbers
+  (within 10 %) and the app is not killed during a 5-minute chat with
+  another app opened in between. Results go into this file.
+- **Gate:** if the app is killed or far slower than the engine's numbers,
+  stop and find out why before building on it.
+
+### X1. Knowing the model
+
+- `GgufReader`: the `minicpm5_moe` architecture is family "MiniCPM5",
+  SUPPORTED (the engine reads its chat template, `ChatTemplate::MiniCpm5`),
+  CPU only, hybrid thinking (the chat's thinking switch applies).
+- `GgufInfo` says whether a file has routed experts (tensors named
+  `ffn_*_exps`) and their bytes, so the app knows from the file, not the
+  name, that a model needs the expert path.
+- **Check:** unit tests against a header captured from the real file.
+
+### X2. The companion files
+
+- On disk, next to the model in `filesDir/models/`:
+  `<name>.gguf`, `<name>.experts` (pack), `<name>.predictor.safetensors`.
+  `ModelScanner` still lists only `.gguf`; `LocalModel` gains the paths of
+  its pack and predictor when they exist.
+- The predictor is imported with the system picker or downloaded (X5). It is
+  identified by content: a safetensors header whose tensors match
+  MiniCPM5's predictor, and the known sha256 (another one is allowed with a
+  warning, as Talk does; the engine itself refuses a predictor of another
+  model at load).
+- The pack is written by `Aether.packExperts` in a foreground worker (the
+  download worker's pattern: a notification with progress, survives the
+  app going to the background, a `.part` renamed when done). A pack of
+  another file is refused by the engine at load; the app then deletes and
+  rebuilds it.
+- Deleting the model deletes all three.
+- **Check:** unit tests for naming, identification and deletion; on the
+  phone, build a pack from the app and compare its size with the one in
+  `/data/local/tmp/aether/`.
+
+### X3. Loading it properly
+
+- `EngineHost.openInfo`: a model with experts opens with
+  `Aether.openExperts(path, cores, maxSeq, cacheMb, pack, kvCache,
+  predictor)`; everything after (chat, stop, tools, stats) is the same
+  session API.
+- The cache size from decision 3; the memory check before the load counts
+  the cache plus the ~1 GB core plus the KV cache.
+- The library row: "MiniCPM5 · experts from flash · cache 2 GB", the
+  predictor's and the pack's state, and why it cannot load if it cannot.
+- **Check:** `EngineHostTest`-style device test: load, chat, unload, load
+  again; a missing predictor refuses with the message; Talk's reservation
+  unloads it like any model.
+
+### X4. Seeing what the cache does
+
+- `expertCacheStats()` after each reply into the chat's stats panel: hit
+  rate, MB read a token, time waiting for flash. These are what we learn
+  from: whether a cache size or a prompt shape helps.
+- One summary log line a reply (like Talk's), for comparing runs.
+- **Check:** the numbers move as expected between 2000 and 3000 MB.
+
+### X5. The catalog
+
+- One catalog entry with two files (model and predictor), each pinned to
+  its repo's revision, size and sha256 (the values in the table above), and
+  the pack built after. `CatalogModel` gains a list of companion files;
+  the downloader takes them in order.
+- Free-space check for all of it: 9.1 + 0.04 + 8.2 GB, plus 10 %.
+- **Check:** a full download on the phone over Wi-Fi, then the pack, then
+  a chat.
+
+### X6. On the phone by hand
+
+- `docs/manual-checks.md` gets a MiniCPM5 section: import or download,
+  pack progress, first load, a chat with thinking on and off, a long
+  prompt (prompt speed is the weak spot: a 512-token chunk touches nearly
+  every expert), the stats panel, delete.
+- Measurements into this file: load time, tok/s, hit rate and PSS at each
+  cache size, in the app.
+
+## Not in this plan
+
+GPU decode with the expert cache (engine M3), the opt-in expert skip
+(`AETHER_EXPERT_SKIP`, changes the output), the xq4k variant (a separate
+file, not shipped), other MoE models. Each comes after X0-X6 hold.

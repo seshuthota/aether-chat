@@ -858,6 +858,13 @@ in `aether-infer`; this list tracks the app's phases. Ground rules 6
       of a release talk.
 - **REVIEW T7.**
 
+### M7: the first mixture-of-experts model (MiniCPM5-15B-A2.5B)
+
+The plan is [`docs/moe.md`](docs/moe.md): the model, its trained expert
+predictor (required) and an expert pack built on the phone, loaded with
+`Aether.openExperts` and an expert cache sized from free memory. Steps X0
+(measure in the app, a gate) to X6 (hand checks). Engine pinned at 4b0b2d1.
+
 ## 13. Decisions for seshu (defaults in bold, used until decided)
 
 1. **App name "Aether Chat", repo `aether-chat`, `applicationId dev.aether.chatapp`.**
