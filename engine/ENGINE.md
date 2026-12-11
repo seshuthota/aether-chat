@@ -1,13 +1,13 @@
 # Pinned engine
 
-- Engine commit: `9453e34f2a8fd94537f0523d8d64597513981808`
-- Version: `0.1.0-9453e34`
+- Engine commit: `4b0b2d1e852377480be3e4387aae2d91ab011cac`
+- Version: `0.1.0-4b0b2d1`
 - Features: `vulkan hexagon`
-- AAR: `engine/maven/dev/aether/aether/0.1.0-9453e34/aether-0.1.0-9453e34.aar`
-- SHA-256: `38777528b0cba1ce30f3ba1099bccdc54b3a5e28e2508c696842cd018d844ee8`
+- AAR: `engine/maven/dev/aether/aether/0.1.0-4b0b2d1/aether-0.1.0-4b0b2d1.aar`
+- SHA-256: `2a7b2bfb5565f0d1a18c30c659741e864c03d83bfcf828a4a909d0ebda15b11c`
 - Built: 2026-12-11 by Seshu Thota
 
-The app depends on `dev.aether:aether:0.1.0-9453e34` by default
+The app depends on `dev.aether:aether:0.1.0-4b0b2d1` by default
 (`gradle.properties`). A local checkout overrides it with
 `aether.local=../aether-infer` in `local.properties` (PLAN.md 4.1).
 
