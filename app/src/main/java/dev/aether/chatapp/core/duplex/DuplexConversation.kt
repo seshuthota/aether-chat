@@ -27,8 +27,15 @@ interface DuplexEvents {
     fun onEnded(reason: EngineEnd, error: Throwable?) {}
 }
 
-/** Where a talk's audio goes ([Duplex.start]'s `input` / `output`; null leaves it to the system). */
-data class TalkRoute(val input: AudioDeviceInfo? = null, val output: AudioDeviceInfo? = null)
+/**
+ * Where a talk's audio goes ([Duplex.start]'s `input` / `output`; null leaves it to the system),
+ * and the speaker's [android.media.AudioAttributes] usage (voice communication on the phone's speaker).
+ */
+data class TalkRoute(
+    val input: AudioDeviceInfo? = null,
+    val output: AudioDeviceInfo? = null,
+    val usage: Int = android.media.AudioAttributes.USAGE_MEDIA,
+)
 
 /**
  * Where the model's steps run ([Duplex.Device], in order). [AUTO]: the engine
@@ -93,7 +100,7 @@ class AarDuplex(private val duplex: Duplex) : DuplexConversation {
     override fun frame(): Int = duplex.frame()
     override fun done(): Boolean = duplex.done()
     override fun detokenize(tokens: IntArray): String = duplex.detokenize(tokens)
-    override fun start(route: TalkRoute) = duplex.start(route.input, route.output)
+    override fun start(route: TalkRoute) = duplex.start(route.input, route.output, route.usage)
     override fun stop() = duplex.stop()
     override fun close() = duplex.close()
     override val positions: Int get() = duplex.positions

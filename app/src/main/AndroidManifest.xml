@@ -12,6 +12,8 @@
     <!-- Talk (M6): the live duplex conversation records the microphone
          (asked for at run time) in a microphone foreground service. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Communication mode for a talk on the phone's speaker (echo cancellation). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <application

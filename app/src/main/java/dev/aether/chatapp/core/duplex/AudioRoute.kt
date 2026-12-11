@@ -19,8 +19,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** What kind of headphones an output is (6.5). */
-enum class HeadsetKind(val label: String) { WIRED("Wired headphones"), USB("USB headset"), BLUETOOTH("Bluetooth headset") }
+/**
+ * What kind of output a talk uses (6.5). [SPEAKER] is the phone's own loudspeaker and
+ * microphone, with the platform's echo cancellation (communication mode), so the model
+ * does not hear itself; it is the fallback when no headphones are present.
+ */
+enum class HeadsetKind(val label: String) {
+    WIRED("Wired headphones"),
+    USB("USB headset"),
+    BLUETOOTH("Bluetooth headset"),
+    SPEAKER("Phone speaker"),
+}
 
 /** A headphone output the phone reports, with the headset's microphone when it has one. */
 data class Headset(
@@ -65,14 +74,16 @@ object HeadsetPolicy {
     private fun inputTypeFor(kind: HeadsetKind): Int? = when (kind) {
         HeadsetKind.WIRED -> AudioDeviceInfo.TYPE_WIRED_HEADSET
         HeadsetKind.USB -> AudioDeviceInfo.TYPE_USB_HEADSET
-        HeadsetKind.BLUETOOTH -> AudioDeviceInfo.TYPE_BUILTIN_MIC
+        HeadsetKind.BLUETOOTH, HeadsetKind.SPEAKER -> AudioDeviceInfo.TYPE_BUILTIN_MIC
     }
 
     /** One device as the policy sees it (type, id, name). */
     data class Device(val type: Int, val id: Int, val name: String)
 
     /**
-     * Picks the route from the outputs and inputs present; a supported headset wins over Bluetooth.
+     * Picks the route from the outputs and inputs present; a supported headset wins over Bluetooth,
+     * and any usable headset wins over the phone's speaker (headphones sound better and need no
+     * echo cancellation).
      * [allowBluetooth] (a debug build's developer switch) lets Bluetooth start a talk, with the
      * phone's own microphone pinned, so Android does not move to the headset's SCO one.
      */
@@ -83,8 +94,12 @@ object HeadsetPolicy {
             Headset(kind, d.name, d.id, input)
         }
         val usable = headsets.firstOrNull { supported(it.kind) } ?: headsets.firstOrNull { supported(it.kind, allowBluetooth) }
+        val speaker = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { d ->
+            Headset(HeadsetKind.SPEAKER, d.name, d.id, inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id)
+        }
         return when {
             usable != null -> RouteState.Ready(usable)
+            speaker != null -> RouteState.Ready(speaker)
             headsets.isNotEmpty() -> RouteState.Unsupported(headsets.first())
             else -> RouteState.NoHeadphones
         }
@@ -129,24 +144,68 @@ class AudioRoute(context: Context) {
         return HeadsetPolicy.choose(list(AudioManager.GET_DEVICES_OUTPUTS), list(AudioManager.GET_DEVICES_INPUTS), allowBluetooth)
     }
 
-    /** The devices to pass to `Duplex.start` for [headset] (null where the phone no longer has one). */
+    /**
+     * The devices to pass to `Duplex.start` for [headset] (null where the phone no longer has one).
+     * The speaker plays as a voice call ([AudioAttributes.USAGE_VOICE_COMMUNICATION]): with
+     * [beginSpeaker]'s communication mode, that is what turns on the echo canceller.
+     */
     fun routeFor(headset: Headset): TalkRoute {
         val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val inputs = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val speaker = headset.kind == HeadsetKind.SPEAKER
         return TalkRoute(
             input = headset.inputId?.let { id -> inputs.firstOrNull { it.id == id } },
             output = outputs.firstOrNull { it.id == headset.outputId },
+            usage = if (speaker) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA,
         )
+    }
+
+    /** The mode before [beginSpeaker], restored by [endSpeaker]; null when no speaker talk is on. */
+    @Volatile
+    private var savedMode: Int? = null
+
+    /** A speaker talk is on: [TalkGuard] does not end it when headphones come or go. */
+    val speakerActive: Boolean get() = savedMode != null
+
+    /**
+     * Puts the phone in communication mode on its loudspeaker, before the microphone opens:
+     * `VOICE_COMMUNICATION` input then gets the platform's echo canceller, so the model does not
+     * hear its own voice. Undone by [endSpeaker].
+     */
+    @Synchronized
+    fun beginSpeaker() {
+        if (savedMode != null) return
+        savedMode = audio.mode
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        val speaker = audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        if (speaker == null || !audio.setCommunicationDevice(speaker)) Log.w(TAG, "could not route the talk to the speaker")
+        Log.i(TAG, "speaker talk: communication mode on")
+    }
+
+    /** Leaves [beginSpeaker]'s communication mode; does nothing if it is not on. */
+    @Synchronized
+    fun endSpeaker() {
+        val mode = savedMode ?: return
+        savedMode = null
+        audio.clearCommunicationDevice()
+        audio.mode = mode
+        Log.i(TAG, "speaker talk: communication mode off")
+    }
+
+    private companion object {
+        const val TAG = "AudioRoute"
     }
 }
 
 /**
  * Ends a talk when its audio goes away (6.5): headphones unplugged
- * (`ACTION_AUDIO_BECOMING_NOISY`, or no usable headset left) stop it as
+ * (`ACTION_AUDIO_BECOMING_NOISY`, or the talk's headset no longer present) stop it as
  * [TalkEnd.HEADPHONES_REMOVED], before the speaker feeds the model its own
  * voice; a loss of the audio focus (a call, another app) as
  * [TalkEnd.INTERRUPTED]. A duck-only loss (a notification sound) does not.
- * Watches [DuplexHost.state] for the whole process, like `TalkService`.
+ * A speaker talk watches only the focus, and its end leaves communication
+ * mode ([AudioRoute.endSpeaker]). Watches [DuplexHost.state] for the whole
+ * process, like `TalkService`.
  */
 object TalkGuard {
     private const val TAG = "TalkGuard"
@@ -164,7 +223,15 @@ object TalkGuard {
         scope.launch {
             host.state.collect { state ->
                 val talking = state is TalkState.Talking
-                if (talking && (state as TalkState.Talking).guarded && release == null) {
+                if (talking && (state as TalkState.Talking).guarded && release == null && route.speakerActive) {
+                    // The speaker talk: no headphones to lose, only the audio focus.
+                    val focus = focusRequest(AudioAttributes.USAGE_VOICE_COMMUNICATION) { end(TalkEnd.INTERRUPTED) }
+                    if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) end(TalkEnd.INTERRUPTED)
+                    release = {
+                        audio.abandonAudioFocusRequest(focus)
+                        route.endSpeaker()
+                    }
+                } else if (talking && state.guarded && release == null) {
                     val noisy = object : BroadcastReceiver() {
                         override fun onReceive(c: Context, intent: Intent) {
                             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) end(TalkEnd.HEADPHONES_REMOVED)
@@ -176,26 +243,17 @@ object TalkGuard {
                         IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
                         ContextCompat.RECEIVER_NOT_EXPORTED,
                     )
-                    val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                        .setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build(),
-                        )
-                        .setWillPauseWhenDucked(false)
-                        .setOnAudioFocusChangeListener { change ->
-                            when (change) {
-                                AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> end(TalkEnd.INTERRUPTED)
-                            }
-                        }
-                        .build()
+                    val focus = focusRequest(AudioAttributes.USAGE_MEDIA) { end(TalkEnd.INTERRUPTED) }
                     if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                         // A call is going on: the talk cannot have the audio.
                         end(TalkEnd.INTERRUPTED)
                     }
+                    // The headset the talk began on; headphones gone (only the speaker left) end it.
+                    val begun = (route.state.value as? RouteState.Ready)?.headset?.outputId
                     val unplugged = scope.launch {
-                        route.state.collect { if (it !is RouteState.Ready) end(TalkEnd.HEADPHONES_REMOVED) }
+                        route.state.collect {
+                            if (it !is RouteState.Ready || it.headset.outputId != begun) end(TalkEnd.HEADPHONES_REMOVED)
+                        }
                     }
                     release = {
                         runCatching { app.unregisterReceiver(noisy) }
@@ -209,4 +267,21 @@ object TalkGuard {
             }
         }
     }
+
+    /** Focus for a talk; a loss (a call, another app) calls [lost], a duck-only loss does not. */
+    private fun focusRequest(usage: Int, lost: () -> Unit): AudioFocusRequest =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> lost()
+                }
+            }
+            .build()
 }

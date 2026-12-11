@@ -16,6 +16,7 @@ import dev.aether.chatapp.core.duplex.TalkEnd
 import dev.aether.chatapp.core.duplex.TalkDevice
 import dev.aether.chatapp.core.duplex.TalkOptions
 import dev.aether.chatapp.core.duplex.HeardLine
+import dev.aether.chatapp.core.duplex.HeadsetKind
 import dev.aether.chatapp.core.duplex.TalkRecorder
 import dev.aether.chatapp.core.duplex.UserTranscriber
 import dev.aether.chatapp.core.duplex.TalkState
@@ -221,8 +222,9 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Opens and starts a talk on the headphones present. The screen asks for
-     * RECORD_AUDIO first; Start is enabled only with a supported headset.
+     * Opens and starts a talk on the headphones present, else on the phone's
+     * speaker (communication mode, for the echo canceller). The screen asks for
+     * RECORD_AUDIO first.
      */
     fun start() {
         val headset = (_state.value.route as? RouteState.Ready)?.headset ?: return
@@ -234,8 +236,11 @@ class TalkViewModel(app: Application) : AndroidViewModel(app) {
             val route = withContext(Dispatchers.Default) { container.audioRoute.routeFor(headset) }
             hotWindow.clear()
             _state.update { it.copy(heard = emptyList(), heardProblem = null) }
+            // Before the microphone opens: the echo canceller comes with communication mode.
+            if (headset.kind == HeadsetKind.SPEAKER) container.audioRoute.beginSpeaker()
             val started = host.start(route, recorder = if (s.record) TalkRecorder(s.context) else null)
             val talking = host.state.value as? TalkState.Talking
+            if (started.isFailure) container.audioRoute.endSpeaker()
             if (started.isSuccess && talking != null && s.transcribe) {
                 host.inputTap = transcriber::feed
                 transcriber.start()

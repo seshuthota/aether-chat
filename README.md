@@ -116,10 +116,13 @@ language model runs at about half real time on the phone and an
 unquantized mmproj falls behind after about 2000 positions, so both warn
 loudly.
 
-**Headphones only.** With the speaker the model hears itself, so Start is
-disabled until wired or USB-C headphones are plugged in. Bluetooth is not
-supported yet (its latency and call-quality microphone are unmeasured).
-Unplugging, a call, or another app taking the audio ends the talk.
+**Headphones sound best.** Wired or USB-C headphones are used when they
+are plugged in. Without them a talk runs on the phone's speaker and
+microphone in communication mode, where the phone's echo canceller keeps
+the model from hearing itself. Bluetooth is not supported yet (its latency
+and call-quality microphone are unmeasured), so with only Bluetooth
+headphones the talk uses the speaker. Unplugging the headphones a talk
+began on, a call, or another app taking the audio ends the talk.
 
 **One model at a time.** A talk needs about 1.4 GB. Starting one unloads
 the chat's model (it loads again on your next message), and Talk refuses

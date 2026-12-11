@@ -97,6 +97,7 @@ import dev.aether.chatapp.core.duplex.TalkTurn
 import androidx.compose.ui.text.font.FontStyle
 import dev.aether.chatapp.core.duplex.TalkStats
 import dev.aether.chatapp.core.duplex.HeardLine
+import dev.aether.chatapp.core.duplex.HeadsetKind
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -311,7 +312,7 @@ private fun LicenseCard(onAccept: () -> Unit) {
                 "the adapter, the ear head and the clips are released for non-commercial research only, so " +
                 "treat the merged model as non-commercial. Read both license texts in the release before you " +
                 "use it.\n\nAether Chat does not download or share these files: you convert and import your own. " +
-                "Everything runs on this phone. Headphones only: there is no echo cancellation.",
+                "Everything runs on this phone. Headphones sound best; on the phone's speaker the phone's echo cancellation keeps the model from hearing itself.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Row(
@@ -639,7 +640,7 @@ private fun BottomBar(state: TalkUiState, actions: TalkActions) {
             else -> {
                 val route = state.route
                 val (line, ok) = when (route) {
-                    is RouteState.Ready -> "${route.headset.kind.label}${route.headset.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to true
+                    is RouteState.Ready -> if (route.headset.kind == HeadsetKind.SPEAKER) "Phone speaker and microphone · headphones sound best" to true else "${route.headset.kind.label}${route.headset.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to true
                     is RouteState.Unsupported -> "Bluetooth headsets are not supported yet (latency and call-quality audio). Use wired or USB headphones." to false
                     RouteState.NoHeadphones -> "Plug in headphones: with the speaker the model hears itself." to false
                 }

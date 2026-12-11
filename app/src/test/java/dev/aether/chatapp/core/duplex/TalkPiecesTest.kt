@@ -37,9 +37,19 @@ class TalkPiecesTest {
     private fun dev(type: Int, id: Int, name: String = "d$id") = HeadsetPolicy.Device(type, id, name)
 
     @Test
-    fun theSpeakerAloneIsNoHeadphones() {
-        val outputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1), dev(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, 2))
-        assertEquals(RouteState.NoHeadphones, HeadsetPolicy.choose(outputs, emptyList()))
+    fun withoutHeadphonesThePhonesSpeakerAndMicrophoneAreReady() {
+        val outputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1, "Speaker"), dev(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, 2))
+        val inputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_MIC, 3))
+        assertEquals(RouteState.Ready(Headset(HeadsetKind.SPEAKER, "Speaker", 1, 3)), HeadsetPolicy.choose(outputs, inputs))
+        // Only an earpiece: nothing to talk on.
+        assertEquals(RouteState.NoHeadphones, HeadsetPolicy.choose(listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, 2)), inputs))
+    }
+
+    @Test
+    fun headphonesWinOverTheSpeaker() {
+        val outputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1), dev(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, 7))
+        val ready = HeadsetPolicy.choose(outputs, listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_MIC, 3)))
+        assertTrue(ready is RouteState.Ready && ready.headset.kind == HeadsetKind.WIRED)
     }
 
     @Test
@@ -60,6 +70,12 @@ class TalkPiecesTest {
     fun bluetoothWaitsForItsMeasurementButAWiredOneWins() {
         val bt = HeadsetPolicy.choose(listOf(dev(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 4, "Buds")), emptyList())
         assertEquals(RouteState.Unsupported(Headset(HeadsetKind.BLUETOOTH, "Buds", 4)), bt)
+        // Bluetooth without the switch, but the phone has its speaker: the speaker.
+        val withSpeaker = HeadsetPolicy.choose(
+            listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1), dev(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 4)),
+            emptyList(),
+        )
+        assertTrue(withSpeaker is RouteState.Ready && withSpeaker.headset.kind == HeadsetKind.SPEAKER)
         val both = HeadsetPolicy.choose(
             listOf(dev(AudioDeviceInfo.TYPE_BLE_HEADSET, 4), dev(AudioDeviceInfo.TYPE_USB_HEADSET, 8)),
             emptyList(),
@@ -72,7 +88,8 @@ class TalkPiecesTest {
         val outputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1), dev(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 4, "Buds"))
         val inputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_MIC, 3), dev(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 5))
         assertEquals(RouteState.Ready(Headset(HeadsetKind.BLUETOOTH, "Buds", 4, 3)), HeadsetPolicy.choose(outputs, inputs, allowBluetooth = true))
-        assertEquals(RouteState.Unsupported(Headset(HeadsetKind.BLUETOOTH, "Buds", 4, 3)), HeadsetPolicy.choose(outputs, inputs))
+        // Without the switch, the phone's speaker instead.
+        assertEquals(RouteState.Ready(Headset(HeadsetKind.SPEAKER, "d1", 1, 3)), HeadsetPolicy.choose(outputs, inputs))
         // A wired one still wins with the switch on.
         val both = HeadsetPolicy.choose(outputs + dev(AudioDeviceInfo.TYPE_USB_HEADSET, 8), inputs, allowBluetooth = true)
         assertTrue(both is RouteState.Ready && both.headset.kind == HeadsetKind.USB)
