@@ -9,6 +9,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -77,6 +78,19 @@ object HeadsetPolicy {
         HeadsetKind.BLUETOOTH, HeadsetKind.SPEAKER -> AudioDeviceInfo.TYPE_BUILTIN_MIC
     }
 
+    /**
+     * A talk keeps the output it began on: it is lost only when that device is gone,
+     * not when another one arrives or the phone would now pick a different one.
+     */
+    fun talkLost(begun: Int, present: Set<Int>): Boolean = begun !in present
+
+    /**
+     * `ACTION_AUDIO_BECOMING_NOISY` is about the device media plays on ([mediaOutputs]),
+     * about a second before Android moves media to the speaker. It ends the talk only
+     * when that device is the talk's own; an empty [mediaOutputs] (unknown) ends it, to be safe.
+     */
+    fun noisyEndsTalk(begun: Int, mediaOutputs: Set<Int>): Boolean = mediaOutputs.isEmpty() || begun in mediaOutputs
+
     /** One device as the policy sees it (type, id, name). */
     data class Device(val type: Int, val id: Int, val name: String)
 
@@ -115,6 +129,16 @@ class AudioRoute(context: Context) {
     private val _state = MutableStateFlow(read())
     val state: StateFlow<RouteState> = _state.asStateFlow()
 
+    private val _outputs = MutableStateFlow(outputIds())
+
+    /** The ids of the outputs present now, for [TalkGuard] to see the talk's own device go. */
+    val outputs: StateFlow<Set<Int>> = _outputs.asStateFlow()
+
+    /** The output the current talk began on ([routeFor]); a talk keeps it to the end. */
+    @Volatile
+    var talkOutputId: Int? = null
+        private set
+
     /** The developer switch (debug builds): Bluetooth headphones count as ready. */
     @Volatile
     var allowBluetooth: Boolean = false
@@ -125,16 +149,30 @@ class AudioRoute(context: Context) {
 
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            _outputs.value = outputIds()
             _state.value = read()
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            _outputs.value = outputIds()
             _state.value = read()
         }
     }
 
     init {
         audio.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+    }
+
+    private fun outputIds(): Set<Int> = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapTo(HashSet()) { it.id }
+
+    /**
+     * The outputs media plays on now (API 33+); empty when the phone cannot say.
+     * Read when `ACTION_AUDIO_BECOMING_NOISY` comes, while the leaving device is still listed.
+     */
+    fun mediaOutputIds(): Set<Int> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return emptySet()
+        val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        return runCatching { audio.getAudioDevicesForAttributes(media).mapTo(HashSet()) { it.id } }.getOrDefault(emptySet())
     }
 
     private fun read(): RouteState {
@@ -153,6 +191,7 @@ class AudioRoute(context: Context) {
         val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val inputs = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
         val speaker = headset.kind == HeadsetKind.SPEAKER
+        talkOutputId = headset.outputId
         return TalkRoute(
             input = headset.inputId?.let { id -> inputs.firstOrNull { it.id == id } },
             output = outputs.firstOrNull { it.id == headset.outputId },
@@ -203,7 +242,8 @@ class AudioRoute(context: Context) {
  * [TalkEnd.HEADPHONES_REMOVED], before the speaker feeds the model its own
  * voice; a loss of the audio focus (a call, another app) as
  * [TalkEnd.INTERRUPTED]. A duck-only loss (a notification sound) does not.
- * A speaker talk watches only the focus, and its end leaves communication
+ * A talk keeps the output it began on: another one arriving or leaving does
+ * not end or move it. A speaker talk watches only the focus, and its end leaves communication
  * mode ([AudioRoute.endSpeaker]). Watches [DuplexHost.state] for the whole
  * process, like `TalkService`.
  */
@@ -232,9 +272,17 @@ object TalkGuard {
                         route.endSpeaker()
                     }
                 } else if (talking && state.guarded && release == null) {
+                    // The output the talk began on: it keeps it, whatever comes or goes besides.
+                    val begun = route.talkOutputId
                     val noisy = object : BroadcastReceiver() {
                         override fun onReceive(c: Context, intent: Intent) {
-                            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) end(TalkEnd.HEADPHONES_REMOVED)
+                            if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+                            val media = route.mediaOutputIds()
+                            if (begun == null || HeadsetPolicy.noisyEndsTalk(begun, media)) {
+                                end(TalkEnd.HEADPHONES_REMOVED)
+                            } else {
+                                Log.i(TAG, "another output is leaving ($media); the talk keeps $begun")
+                            }
                         }
                     }
                     ContextCompat.registerReceiver(
@@ -248,11 +296,10 @@ object TalkGuard {
                         // A call is going on: the talk cannot have the audio.
                         end(TalkEnd.INTERRUPTED)
                     }
-                    // The headset the talk began on; headphones gone (only the speaker left) end it.
-                    val begun = (route.state.value as? RouteState.Ready)?.headset?.outputId
+                    // Only the talk's own headset going ends it; a new one arriving does not.
                     val unplugged = scope.launch {
-                        route.state.collect {
-                            if (it !is RouteState.Ready || it.headset.outputId != begun) end(TalkEnd.HEADPHONES_REMOVED)
+                        route.outputs.collect { present ->
+                            if (begun == null || HeadsetPolicy.talkLost(begun, present)) end(TalkEnd.HEADPHONES_REMOVED)
                         }
                     }
                     release = {

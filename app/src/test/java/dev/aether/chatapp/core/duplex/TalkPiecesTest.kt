@@ -46,6 +46,26 @@ class TalkPiecesTest {
     }
 
     @Test
+    fun aTalkKeepsTheOutputItBeganOn() {
+        // A Bluetooth talk (id 4): wired headphones (7) arriving do not end it.
+        assertFalse(HeadsetPolicy.talkLost(4, setOf(1, 4, 7)))
+        // The wired ones leaving again do not either.
+        assertFalse(HeadsetPolicy.talkLost(4, setOf(1, 4)))
+        // Its own headset going does.
+        assertTrue(HeadsetPolicy.talkLost(4, setOf(1, 7)))
+    }
+
+    @Test
+    fun becomingNoisyEndsOnlyTheTalkWhoseOutputIsLeaving() {
+        // Media was on the talk's own headset: that one is leaving.
+        assertTrue(HeadsetPolicy.noisyEndsTalk(4, setOf(4)))
+        // Media was on other headphones plugged in mid-talk: the talk goes on.
+        assertFalse(HeadsetPolicy.noisyEndsTalk(4, setOf(7)))
+        // The phone cannot say (before Android 13): end it, to be safe.
+        assertTrue(HeadsetPolicy.noisyEndsTalk(4, emptySet()))
+    }
+
+    @Test
     fun headphonesWinOverTheSpeaker() {
         val outputs = listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1), dev(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, 7))
         val ready = HeadsetPolicy.choose(outputs, listOf(dev(AudioDeviceInfo.TYPE_BUILTIN_MIC, 3)))

@@ -137,6 +137,12 @@ Life on a phone (T5):
       the speaker, until it ends.
       2026-12-11: Bluetooth buds connected mid-talk: the talk stayed on
       the speaker until stopped. Wired or USB still to try.
+- [ ] A talk keeps the output it began on. Wired talk: connect Bluetooth
+      buds, then disconnect them: the talk stays on the wired ones.
+      Bluetooth talk (debug switch): plug wired headphones in, then pull
+      them out: the talk stays on Bluetooth. Then remove the talk's own
+      headphones: it ends with "The headphones were removed." and nothing
+      comes out of the speaker.
 - [x] A talk on the phone's speaker (no headphones): the bottom bar says
       "Phone speaker and microphone". Talk at normal volume: the model
       answers you and does not answer its own voice. Write down whether
