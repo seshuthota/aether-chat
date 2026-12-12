@@ -181,6 +181,14 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   again; a missing predictor refuses with the message; Talk's reservation
   unloads it like any model.
 
+- **Done 2026-12-12** (d0d4186; `ExpertCache`, `EngineHost.openExperts`,
+  `MoeChatDeviceTest` on the pinned engine). The cache and the KV cache
+  count against free memory, not the ~1 GB core: it is mapped from the file
+  and Android can drop it. Where no size leaves 3.5 GB free the cache
+  shrinks to what leaves 2 GB, down to 1 GB, then refuses. A refused pack is
+  deleted and rebuilt while the chat reads the model file; the next turn
+  after that uses the pack. The screen stays on during a reply.
+
 ### X4. Seeing what the cache does
 
 - `expertCacheStats()` after each reply into the chat's stats panel: hit
@@ -188,6 +196,10 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   from: whether a cache size or a prompt shape helps.
 - One summary log line a reply (like Talk's), for comparing runs.
 - **Check:** the numbers move as expected between 2000 and 3000 MB.
+
+- **Done 2026-12-12** (d0d4186): stats panel, reply details (Room 5) and a
+  log line a reply (tag `AetherMoe`). The 2000 against 3000 MB comparison
+  was X0's; it has not been repeated through the panel's numbers.
 
 ### X5. The catalog
 
@@ -199,6 +211,10 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
 - **Check:** a full download on the phone over Wi-Fi, then the pack, then
   a chat.
 
+- **Built 2026-12-12** (d0d4186). On the phone: both pinned URLs answer,
+  the predictor downloads and verifies. **Open:** the full 9.1 GB download,
+  by hand (`docs/manual-checks.md`).
+
 ### X6. On the phone by hand
 
 - `docs/manual-checks.md` gets a MiniCPM5 section: import or download,
@@ -207,6 +223,28 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   every expert), the stats panel, delete.
 - Measurements into this file: load time, tok/s, hit rate and PSS at each
   cache size, in the app.
+
+- **First long chat, 2026-12-12** (`measuresALongChat`, pinned engine,
+  automatic cache, context 4096). Not a clean run: battery saver was on at
+  the start and off at the end, the phone was put on charge on the way, and
+  the skin sensors ended at 48-51 °C (Android's thermal status 4).
+
+  | Turn | New prompt | Decode | From memory | Read/token | Waited |
+  | --- | --- | --- | --- | --- | --- |
+  | thinking, 400 tokens | 25 in 2.5 s | 13.0 tok/s | 93.6 % | 165 MB | 9.3 s |
+  | long prompt | 1344 in 31 s (43 tok/s) | (a few tokens) | 4.2 % | 30 MB | 1.8 s |
+  | essay 1, 600 tokens | 19 in 1.3 s | 3.2 tok/s | 96.0 % | 105 MB | 27.8 s |
+  | essay 2 | 24 in 11.2 s | 2.6 tok/s | 96.1 % | 104 MB | 30.8 s |
+  | essay 3 | 24 in 5.1 s | 2.7 tok/s | 95.8 % | 115 MB | 22.8 s |
+  | essay 4 | 24 in 10.9 s | 2.6 tok/s | 95.8 % | 115 MB | 8.3 s |
+
+  No crash or kill in 16 minutes; PSS steady at 4.7 GB, 4.2-4.4 GB
+  available. The fall from 13 to 2.6 tok/s is the processor, not the cache:
+  the hit rate stayed at 96 % and storage waits were a small part of each
+  reply (28 of about 190 s in essay 1). How much is heat alone needs a
+  cool start with battery saver off and no charger. If it holds, sustained
+  heat, not cache size, limits long chats; fewer cores may then be faster.
+- **Open:** that clean run, fewer cores when hot, and the hand checks.
 
 ## Not in this plan
 

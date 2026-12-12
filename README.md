@@ -74,6 +74,14 @@ file by repository revision, size and SHA-256:
 | Qwen3 1.7B (reasons by default) | Q4_K_M | 1.11 GB | CPU |
 | Llama 3.2 1B Instruct | Q4_K_M | 808 MB | CPU, GPU, DSP |
 | Bonsai 1.7B (1-bit) | Q1_0 | 248 MB | CPU |
+| MiniCPM5 15B A2.5B (mixture of experts, reasons by default) | Q4_K_M | 9.12 GB + 8.21 GB expert pack | CPU |
+
+MiniCPM5 is larger than a phone's free memory. Each token uses 16 of a
+layer's 160 experts, so the app keeps a cache of them (2 to 3.5 GB, by what
+the phone has free) and reads the rest from storage. A small trained
+predictor, downloaded with the model, chooses what to read ahead, and the
+app rearranges the experts once into a pack that reads faster. See
+[`docs/moe.md`](docs/moe.md).
 
 Other GGUF files from Hugging Face or your storage work when the engine
 supports their architecture and chat template. The app labels each file
@@ -157,7 +165,8 @@ aether.local=../aether-infer
 
 Kotlin changes in the engine then show up on the next build. Native changes
 need `scripts/engine-local.sh`, which rebuilds the engine's native
-libraries and installs the app.
+libraries and installs the app. `AETHER_PINNED=1` builds or tests with the
+pinned engine anyway.
 
 **Pinning a new engine:** `scripts/pin-engine.sh <commit> "vulkan hexagon"`
 builds the engine at that commit in a temporary worktree and updates

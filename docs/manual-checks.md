@@ -197,6 +197,32 @@ Release (T7):
 - [ ] An R8 release build: a full talk works (Duplex and its JNI callback
       survive shrinking), and so do the import and History.
 
+## MiniCPM5 (M7, docs/moe.md)
+
+Battery saver off, or every speed is a fraction of the real one.
+
+- [ ] Catalog → MiniCPM5 15B A2.5B → Download on Wi-Fi (about 17 GB on the
+      phone in all). Two downloads show: the model (9.1 GB) and its
+      predictor (35 MB). Pause and resume the model once.
+- [ ] When the model is in, its row shows the expert pack being built (about
+      15 s, also as a notification), then "Expert pack ready" and
+      "Predictor ready".
+- [ ] First chat: it loads in about a second and replies. The stats panel
+      shows the expert cache, the share found in memory and MB read per
+      token. The screen stays on while it writes, and may turn off after.
+- [ ] Thinking on, off and on the model's default.
+- [ ] A long prompt (attach a text file of a few pages).
+- [ ] Chat settings: the expert cache at 2, 3 and 3.5 GB changes the panel
+      and the speed; there is no GPU or DSP choice.
+- [ ] Press the power button during a reply: it goes on, much slower.
+- [ ] Open a heavy app (a game, the camera) during and after a reply, then
+      come back: the chat is there; the model may need loading again.
+- [ ] Cancel the model's download halfway: its predictor goes too.
+- [ ] Delete the model: the dialog names all three files and about 17 GB
+      comes back.
+- [ ] Update from a build before M7: chats and settings are still there
+      (Room 4 → 5).
+
 ## Settings
 
 - [ ] Backend CPU/GPU/DSP: each loads and replies; a backend that refuses
@@ -229,4 +255,5 @@ Release (T7):
   prompt leaves behind, and generation still stops at the context.
 - The per-model context cap is 8192 tokens, or 4096 for a model over 2 GB
   on an 8 GB phone: a conservative size/RAM cap, not a per-layer KV
-  calculation. New models default to 4096.
+  calculation. New models default to 4096. A mixture of experts (MiniCPM5)
+  may go to 8192: it holds a fixed cache, not its file.
