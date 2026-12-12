@@ -277,6 +277,11 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   right in 164 and 319 tokens. Settings already saved for a model do not
   change. The engine has no limit on reasoning alone; one that ends it and
   starts the answer would be the real fix.
+- **Thinking is shown as it is written** (`ThinkingSplitter`,
+  `ReplyProgress.kt`; Room 6). The engine's `hideThink` is off for chats and
+  the app parts the reasoning from the answer: LFM3 and MiniCPM5 open the
+  span in the prompt, so their replies start inside it. It is stored beside
+  the message and never sent back to the model.
 - **Open:** cores 2-7 with a 3000 or 3500 MB cache from a cool start, a
   longer run to see where the speed settles, and the hand checks.
 

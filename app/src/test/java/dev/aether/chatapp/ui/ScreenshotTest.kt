@@ -37,6 +37,7 @@ import dev.aether.chatapp.core.data.ModelSettingsEntity
 import dev.aether.chatapp.core.engine.Backend
 import dev.aether.chatapp.core.engine.EngineInfo
 import dev.aether.chatapp.core.engine.EngineState
+import dev.aether.chatapp.core.engine.LiveReply
 import dev.aether.chatapp.core.models.gguf.GgufInfo
 import dev.aether.chatapp.core.models.gguf.GgufReader
 import dev.aether.chatapp.core.models.gguf.GgufTensor
@@ -225,6 +226,44 @@ class ScreenshotTest {
         )
         val info = EngineInfo(mini.name, Backend.CPU, 800, true, 4096, experts = ExpertInfo(3500, fromPack = true))
         ChatContent(state, EngineState.Ready(info), "", ChatActions())
+    }
+
+    private val thoughts = "The user asks which is larger, 9.11 or 9.9. Compare as decimals: 9.9 is 9.90, and 90 hundredths are more " +
+        "than 11 hundredths. ".repeat(1) + "But it could also be about version numbers, where 9.11 comes after 9.9. " +
+        "The question says larger, so decimals it is. I should mention the other reading in one line. Let me check once more: " +
+        "9.90 - 9.11 = 0.79, positive, so 9.9 is larger. Now write a short answer with the comparison and the note on versions."
+
+    private fun thinkingChat(reply: UiMessage, engine: EngineState, live: LiveReply?, streaming: Boolean = true) = @Composable {
+        ChatContent(
+            base.copy(model = mini, streaming = streaming, messages = listOf(UiMessage(1, ChatRole.USER, "Which is larger, 9.11 or 9.9?"), reply)),
+            engine, "", ChatActions(), live,
+        )
+    }
+    private val generating = EngineState.Generating(EngineInfo("MiniCPM5 15B A2.5B", Backend.CPU, 800, true, 4096))
+
+    /** The model loads: the reply has no message yet. */
+    @Test
+    fun replyLoading() = shoot("reply-loading") {
+        ChatContent(
+            base.copy(model = mini, streaming = true, messages = listOf(UiMessage(1, ChatRole.USER, "Which is larger, 9.11 or 9.9?"))),
+            EngineState.Loading(mini.name, Backend.CPU), "", ChatActions(),
+        )
+    }
+
+    @Test
+    fun replyThinking() = shoot("reply-thinking") {
+        thinkingChat(
+            UiMessage(2, ChatRole.ASSISTANT, "", MessageState.STREAMING, thinking = thoughts.repeat(4)),
+            generating, LiveReply(0, 2_000_000_000, 160, 14_500_000_000),
+        )()
+    }
+
+    @Test
+    fun replyThought() = shoot("reply-thought") {
+        thinkingChat(
+            UiMessage(2, ChatRole.ASSISTANT, "**9.9** is larger: it is 9.90, and 0.90 is more than 0.11.", stats = stats, thinking = thoughts, thinkingMs = 12_500),
+            ready, null, streaming = false,
+        )()
     }
 
     private val catalog = listOf(

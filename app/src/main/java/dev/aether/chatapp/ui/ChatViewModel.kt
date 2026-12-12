@@ -48,6 +48,8 @@ import dev.aether.chatapp.core.chat.MessageState
 import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.chat.conversationForEngine
 import dev.aether.chatapp.core.chat.planContext
+import dev.aether.chatapp.core.chat.ThinkingSplitter
+import dev.aether.chatapp.core.chat.promptOpensThinking
 import dev.aether.chatapp.core.chat.replyBudget
 import dev.aether.chatapp.core.chat.replyReserve
 import dev.aether.chatapp.core.data.MessageEntity
@@ -490,7 +492,24 @@ class ChatViewModel(
         chatJob = viewModelScope.launch {
             var assistantId: Long? = null
             var assistantContent = ""
+            var split = ThinkingSplitter(startsInside = false)
+            var thinkingFrom = 0L
+            var thinkingMs: Long? = null
             var finished = false
+
+            /** Shows and, with [save], stores the reasoning so far. */
+            suspend fun keepThinking(id: Long, save: Boolean) {
+                val thinking = split.thinking
+                if (thinking.isBlank()) return
+                _state.update { state ->
+                    state.copy(
+                        messages = state.messages.map {
+                            if (it.id == id) it.copy(thinking = thinking, thinkingMs = thinkingMs) else it
+                        },
+                    )
+                }
+                if (save) conversations.updateThinking(id, thinking, thinkingMs)
+            }
             try {
                 if (addUser) {
                     val user = conversations.append(
@@ -578,6 +597,12 @@ class ChatViewModel(
                     )
                     assistantId = assistant.id
                     assistantContent = ""
+                    split = ThinkingSplitter(
+                        startsInside = promptOpensThinking(model.architecture, modelSettings.thinking),
+                        mayThink = modelSettings.thinking != 0,
+                    )
+                    thinkingFrom = 0L
+                    thinkingMs = null
                     finished = false
                     _state.update { it.copy(messages = it.messages + assistant.toUi()) }
 
@@ -637,7 +662,17 @@ class ChatViewModel(
                     events.collect { event ->
                         when (event) {
                             is ChatEvent.Text -> {
-                                assistantContent += event.text
+                                val now = System.currentTimeMillis()
+                                split.feed(event.text)
+                                assistantContent = split.answer
+                                if (thinkingFrom == 0L && split.thinking.isNotBlank()) thinkingFrom = now
+                                if (thinkingFrom != 0L && thinkingMs == null) {
+                                    val over = !split.inside
+                                    if (over) thinkingMs = now - thinkingFrom
+                                    val due = over || now - lastSave > THINKING_SAVE_MS
+                                    if (due) lastSave = now
+                                    keepThinking(assistant.id, save = due)
+                                }
                                 // The engine keeps call markup out of the text; only TOOL lines need hiding.
                                 val shown = if (toolList == null && looksLikeToolDraft(assistantContent)) "" else assistantContent
                                 _state.update { state ->
@@ -651,7 +686,6 @@ class ChatViewModel(
                                         ),
                                     )
                                 }
-                                val now = System.currentTimeMillis()
                                 if (now - lastSave > 500 && shown.isNotEmpty()) {
                                     lastSave = now
                                     conversations.updateContent(assistant.id, assistantContent)
@@ -659,6 +693,22 @@ class ChatViewModel(
                             }
 
                             is ChatEvent.Done -> {
+                                split.finish(
+                                    ended = event.toolReply == null &&
+                                        (event.stats.finish == FinishReason.END_OF_TURN || event.stats.finish == FinishReason.STOP),
+                                )
+                                assistantContent = split.answer
+                                if (thinkingFrom != 0L) {
+                                    thinkingMs = thinkingMs ?: (System.currentTimeMillis() - thinkingFrom)
+                                    conversations.updateThinking(assistant.id, split.thinking, thinkingMs)
+                                    _state.update { state ->
+                                        state.copy(
+                                            messages = state.messages.map {
+                                                if (it.id == assistant.id) it.copy(thinking = split.thinking, thinkingMs = thinkingMs) else it
+                                            },
+                                        )
+                                    }
+                                }
                                 event.toolReply?.let { reply ->
                                     val read = callsFromReply(reply)
                                     nativeCalls = read.calls
@@ -670,8 +720,8 @@ class ChatViewModel(
                                 if (assistantContent.isBlank() && event.stats.finish == FinishReason.LENGTH) {
                                     _state.update {
                                         it.copy(
-                                            notice = "The model spent its whole reply budget reasoning. " +
-                                                "Raise the longest reply, or turn thinking off.",
+                                            notice = "The model used the whole reply length on thinking and did not get to an answer. " +
+                                                "Turn thinking off for this kind of question, or raise the longest reply.",
                                         )
                                     }
                                 }
@@ -702,6 +752,10 @@ class ChatViewModel(
 
                             is ChatEvent.Failed -> {
                                 val message = event.error.message ?: event.error.javaClass.simpleName
+                                if (thinkingFrom != 0L) {
+                                    thinkingMs = thinkingMs ?: (System.currentTimeMillis() - thinkingFrom)
+                                    keepThinking(assistant.id, save = true)
+                                }
                                 val content = assistantContent.ifBlank { message }
                                 conversations.finish(assistant.id, content, MessageState.ERROR, null, actualBackend.name)
                                 finished = true
@@ -826,6 +880,10 @@ class ChatViewModel(
                 if (!finished && id != null) {
                     withContext(NonCancellable) {
                         conversations.finish(id, assistantContent, MessageState.STOPPED, null, null)
+                        if (thinkingFrom != 0L) {
+                            thinkingMs = thinkingMs ?: (System.currentTimeMillis() - thinkingFrom)
+                            keepThinking(id, save = true)
+                        }
                     }
                     _state.update { state ->
                         state.copy(
@@ -920,9 +978,10 @@ class ChatViewModel(
     /**
      * The engine's sampling for [model]: the family's recommended values
      * (FamilySampling.kt) unless the user set temperature and top-p, and a
-     * reply budget that leaves room for hidden reasoning and never exceeds
+     * reply budget that leaves room for reasoning and never exceeds
      * the model's context. A call site with a measured prompt narrows
-     * [Sampling.maxTokens] to the room that prompt leaves.
+     * [Sampling.maxTokens] to the room that prompt leaves. The reasoning comes
+     * through (hideThink off): [ThinkingSplitter] parts it from the answer.
      */
     private fun ModelSettingsEntity.toSampling(
         model: ModelEntity,
@@ -938,7 +997,7 @@ class ChatViewModel(
         maxTokens = replyBudget(maxTokens, thinking, family, contextTokens),
         seed = fixedSeed ?: 0L,
         lookup = lookup,
-        hideThink = true,
+        hideThink = false,
         thinking = when (thinking) {
             -1 -> null
             0 -> false
@@ -951,6 +1010,9 @@ class ChatViewModel(
 
     private companion object {
         const val MAX_ATTACHMENT_BYTES = 256 * 1024
+
+        /** How often reasoning in progress is stored. */
+        const val THINKING_SAVE_MS = 2000
     }
 
     override fun onCleared() {

@@ -14,6 +14,7 @@ import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.MIGRATION_3_4
 import dev.aether.chatapp.core.data.MIGRATION_4_5
+import dev.aether.chatapp.core.data.MIGRATION_5_6
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.ExpertRepository
 import dev.aether.chatapp.core.data.ModelRepository
@@ -51,7 +52,7 @@ class AppContainer(context: Context) {
 
     val engine = EngineHost(appContext.filesDir, availableMemory = ::availableMemory)
     val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "aether.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         .build()
     val tokenStore = TokenStore(appContext)
     val appSettings = AppSettingsStore(appContext)

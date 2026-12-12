@@ -193,6 +193,9 @@ data class MessageEntity(
     val expertMisses: Long? = null,
     val expertBytesRead: Long? = null,
     val expertWaitMs: Double? = null,
+    /** The reasoning before the reply, and how long it took. Never part of [content]. */
+    val thinking: String? = null,
+    val thinkingMs: Long? = null,
 )
 
 @Entity(tableName = "model_settings")
@@ -294,6 +297,9 @@ interface MessageDao {
     @Query("UPDATE messages SET content = :content WHERE id = :id")
     suspend fun updateContent(id: Long, content: String)
 
+    @Query("UPDATE messages SET thinking = :thinking, thinkingMs = :thinkingMs WHERE id = :id")
+    suspend fun updateThinking(id: Long, thinking: String, thinkingMs: Long?)
+
     @Query(
         """
         UPDATE messages SET content = :content, state = :state, finish = :finish,
@@ -358,7 +364,7 @@ interface ModelSettingsDao {
         ModelEntity::class, DownloadEntity::class, ConversationEntity::class, MessageEntity::class, ModelSettingsEntity::class,
         TalkEntity::class, TalkTurnEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -426,6 +432,14 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("ALTER TABLE messages ADD COLUMN expertMisses INTEGER")
         db.execSQL("ALTER TABLE messages ADD COLUMN expertBytesRead INTEGER")
         db.execSQL("ALTER TABLE messages ADD COLUMN expertWaitMs REAL")
+    }
+}
+
+/** A reply's reasoning, kept beside it. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN thinking TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN thinkingMs INTEGER")
     }
 }
 

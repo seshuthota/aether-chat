@@ -210,7 +210,12 @@ Battery saver off, or every speed is a fraction of the real one.
 - [ ] First chat: it loads in about a second and replies. The stats panel
       shows the expert cache, the share found in memory and MB read per
       token. The screen stays on while it writes, and may turn off after.
-- [ ] Thinking on, off and on the model's default.
+- [ ] Thinking on, off and on the model's default. On: the chat says
+      "Loading…", "Reading your message…", then "Thinking · 12 s" over the
+      last lines of the thinking as it is written; with the answer it folds
+      to "Thought for 12 s". A tap opens all of it, also after a restart.
+      (Done 2026-12-12 in the release build with MiniCPM5 and Gemma 4; LFM3,
+      Qwen3 and a reply that uses tools are still to try.)
 - [ ] A long prompt (attach a text file of a few pages).
 - [ ] Chat settings: the expert cache at 2, 3 and 3.5 GB changes the panel
       and the speed; there is no GPU or DSP choice.

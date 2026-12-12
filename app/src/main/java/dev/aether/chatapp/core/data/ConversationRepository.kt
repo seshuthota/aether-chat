@@ -68,6 +68,9 @@ class ConversationRepository(
 
     suspend fun updateContent(id: Long, content: String) = messages.updateContent(id, content)
 
+    suspend fun updateThinking(id: Long, thinking: String, thinkingMs: Long?) =
+        messages.updateThinking(id, thinking, thinkingMs)
+
     suspend fun finish(
         id: Long,
         content: String,
@@ -190,4 +193,6 @@ fun MessageEntity.toUi(): UiMessage = UiMessage(
     modelName = modelName,
     position = position,
     backend = backend,
+    thinking = thinking.orEmpty(),
+    thinkingMs = thinkingMs,
 )

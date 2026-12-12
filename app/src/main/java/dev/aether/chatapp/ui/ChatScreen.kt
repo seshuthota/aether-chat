@@ -292,7 +292,7 @@ fun ChatContent(state: ChatUiState, engineState: EngineState, input: String, act
                 modifier = Modifier.padding(padding).fillMaxSize(),
             )
         } else {
-            MessageList(state, actions, Modifier.padding(padding).fillMaxSize(), live?.readingPrompt)
+            MessageList(state, actions, Modifier.padding(padding).fillMaxSize(), engineState, live)
         }
     }
 }
@@ -368,7 +368,15 @@ private fun ModelTitle(state: ChatUiState, engineState: EngineState, onClick: ()
     val (status, failed) = when (engineState) {
         is EngineState.Loading -> "Loading on ${engineState.backend.label}…" to false
         is EngineState.Ready -> "${engineState.info.backend.label} · ready" to false
-        is EngineState.Generating -> "${engineState.info.backend.label} · writing" to false
+        is EngineState.Generating -> {
+            val last = state.messages.lastOrNull()
+            val doing = when {
+                last == null || last.content.isNotBlank() -> "writing"
+                last.thinking.isNotBlank() -> "thinking"
+                else -> "reading"
+            }
+            "${engineState.info.backend.label} · $doing" to false
+        }
         is EngineState.Failed -> "Could not load" to true
         is EngineState.Reserved -> "${engineState.owner} is using the engine" to false
         EngineState.Idle -> backend to false

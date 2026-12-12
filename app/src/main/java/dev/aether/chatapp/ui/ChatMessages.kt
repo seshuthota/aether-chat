@@ -1,10 +1,5 @@
 package dev.aether.chatapp.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,6 +57,8 @@ import dev.aether.chatapp.core.chat.MessageState
 import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.chat.formatStats
 import dev.aether.chatapp.core.data.ModelEntity
+import dev.aether.chatapp.core.engine.EngineState
+import dev.aether.chatapp.core.engine.LiveReply
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -73,14 +69,18 @@ internal fun MessageList(
     state: ChatUiState,
     actions: ChatActions,
     modifier: Modifier,
-    /** How much of a long prompt the engine has read, while it reads it. */
-    readingPrompt: Float? = null,
+    engineState: EngineState,
+    live: LiveReply? = null,
 ) {
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
     val topItems = if (state.trimmed) 1 else 0
-    LaunchedEffect(state.messages.size, last?.content?.length) {
-        if (state.messages.isNotEmpty()) listState.scrollToItem(state.messages.size + topItems)
+    // Before the reply has its own message (the model loads): a line of its own.
+    val waiting = state.streaming && last?.role == ChatRole.USER
+    // The live window stops growing after a few lines, so later thinking needs no scroll.
+    val thinkingGrowth = (last?.thinking.orEmpty().length / 40).coerceAtMost(12)
+    LaunchedEffect(state.messages.size, waiting, thinkingGrowth, last?.content?.length, last?.state) {
+        if (state.messages.isNotEmpty()) listState.scrollToItem(state.messages.size + topItems + if (waiting) 1 else 0)
     }
     LazyColumn(
         state = listState,
@@ -105,9 +105,10 @@ internal fun MessageList(
                 UserMessage(message, state.attachments.filter { it.messageId == message.id }.map { it.name }, actions)
             } else {
                 val isLast = message.id == last?.id
-                AssistantMessage(message, isLast, state.streaming, actions, readingPrompt.takeIf { isLast })
+                AssistantMessage(message, isLast, state.streaming, actions, engineState, live.takeIf { isLast })
             }
         }
+        if (waiting) item(key = "waiting") { WaitingLine(waitingLabel(engineState, live)) }
         item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
     }
 }
@@ -180,7 +181,8 @@ private fun AssistantMessage(
     isLast: Boolean,
     streaming: Boolean,
     actions: ChatActions,
-    readingPrompt: Float? = null,
+    engineState: EngineState,
+    live: LiveReply?,
 ) {
     var showStats by rememberSaveable(message.id) { mutableStateOf(false) }
     val writing = message.state == MessageState.STREAMING
@@ -191,14 +193,18 @@ private fun AssistantMessage(
     ) {
         val call = remember(message.id, message.content) { parseToolCall(message.content) }
         val draft = remember(message.content) { looksLikeToolDraft(message.content) }
-        if (message.content.isBlank() && writing && readingPrompt != null) {
-            Text(
-                "Reading the prompt · ${(readingPrompt * 100).toInt()}%",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        val thinks = message.thinking.isNotBlank()
+        if (thinks) {
+            val from = live?.firstTokenNs
+            val until = live?.lastTokenNs
+            ThinkingBlock(
+                message,
+                liveMs = if (from != null && until != null) (until - from) / 1_000_000 else null,
+                Modifier.padding(bottom = if (message.content.isBlank()) 0.dp else 12.dp),
             )
-        } else if (message.content.isBlank() && writing) {
-            ThinkingIndicator()
+        }
+        if (message.content.isBlank() && writing) {
+            if (!thinks) WaitingLine(waitingLabel(engineState, live))
         } else if (call != null || (writing && draft)) {
             Text(call?.let(::toolStatus) ?: "Using a tool…", style = MaterialTheme.typography.bodyLarge)
         } else if (message.state == MessageState.ERROR) {
@@ -253,34 +259,6 @@ private fun StatusNote(text: String, error: Boolean = false) {
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),
     )
-}
-
-/** Three dots that breathe while the model reads the prompt or reasons. */
-@Composable
-private fun ThinkingIndicator() {
-    val transition = rememberInfiniteTransition(label = "thinking")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Restart),
-        label = "phase",
-    )
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.height(24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(3) { i ->
-            val lit = (phase.toInt() == i)
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = if (lit) 0.9f else 0.3f)),
-            )
-        }
-    }
 }
 
 // --- Empty chat ---------------------------------------------------------------

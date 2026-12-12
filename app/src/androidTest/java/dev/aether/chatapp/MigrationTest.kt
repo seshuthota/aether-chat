@@ -8,6 +8,7 @@ import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.MIGRATION_3_4
 import dev.aether.chatapp.core.data.MIGRATION_4_5
+import dev.aether.chatapp.core.data.MIGRATION_5_6
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -130,6 +131,26 @@ class MigrationTest {
                 cursor.moveToFirst()
                 assertEquals("Hello", cursor.getString(0))
                 assertEquals(7, cursor.getInt(1))
+                assertEquals(true, cursor.isNull(2) && cursor.isNull(3))
+            }
+        }
+    }
+
+    /** Visible thinking: older messages stay, without any. */
+    @Test
+    fun migratesFrom5To6() {
+        helper.createDatabase(db, 5).apply {
+            execSQL(
+                "INSERT INTO messages (conversationId, position, role, content, state, decodeTokens, expertHits, createdAt) " +
+                    "VALUES (1, 0, 'ASSISTANT', 'Hello', 'COMPLETE', 7, 9, 1)",
+            )
+            close()
+        }
+        helper.runMigrationsAndValidate(db, 6, true, MIGRATION_5_6).use { database ->
+            database.query("SELECT content, expertHits, thinking, thinkingMs FROM messages").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("Hello", cursor.getString(0))
+                assertEquals(9, cursor.getInt(1))
                 assertEquals(true, cursor.isNull(2) && cursor.isNull(3))
             }
         }

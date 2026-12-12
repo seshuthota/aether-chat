@@ -46,6 +46,10 @@ data class UiMessage(
     val modelName: String? = null,
     val position: Int = 0,
     val backend: String? = null,
+    /** The model's reasoning before [content]: shown, never sent back to it. */
+    val thinking: String = "",
+    /** How long it reasoned; null while it still does, and for messages without. */
+    val thinkingMs: Long? = null,
 )
 
 /**
