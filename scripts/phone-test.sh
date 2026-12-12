@@ -38,6 +38,25 @@ echo "phone: $ANDROID_SERIAL"
 temp=$(adb shell cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null | tr -d '\r' || true)
 echo "SoC temperature: ${temp:-unknown}"
 
+# With aether.local the app takes the engine checkout's Kotlin as it is now but
+# its native library as it was last compiled (aether-infer/scripts/android-native.sh).
+# An old one runs, and quietly ignores what was added since: MiniCPM5's
+# predictor went unused for a whole run that way (2026-12-12).
+local_engine=$(sed -n 's/^aether\.local=//p' "$root/local.properties" 2>/dev/null | head -1)
+if [ -n "$local_engine" ] && [ "${AETHER_PINNED:-}" != 1 ]; then
+    case $local_engine in /*) ;; *) local_engine=$root/$local_engine ;; esac
+    lib=$(find "$local_engine/android/aether" -path '*arm64-v8a/libaether.so' -not -path '*/intermediates/*' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+    newer=$(find "$local_engine/crates" "$local_engine/android/aether/src/main/cpp" -type f \( -name '*.rs' -o -name '*.c' \) ${lib:+-newer "$lib"} | head -1)
+    if [ -z "$lib" ] || [ -n "$newer" ]; then
+        echo "the local engine's native library is older than its source (${newer:-no library})." >&2
+        echo "build it (aether-infer/scripts/android-native.sh), or test the pinned engine: AETHER_PINNED=1 $0" >&2
+        exit 1
+    fi
+    echo "engine: the local checkout ($local_engine)"
+else
+    echo "engine: pinned $(sed -n 's/^aether\.version=//p' "$root/gradle.properties")"
+fi
+
 (cd "$root" && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
 
 app_apk=$root/app/build/outputs/apk/debug/app-debug.apk

@@ -12,6 +12,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -30,6 +31,9 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class MoeDeviceTest {
+    @get:Rule
+    val screen = KeepScreenOn()
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val dir = File("/data/local/tmp/aether")
     private val model = File(dir, "MiniCPM5-15B-A2.5B-Q4_K_M.gguf")
@@ -99,9 +103,6 @@ class MoeDeviceTest {
     fun everySetupGivesTheSameReply() {
         assumeTrue("$model, $pack or $predictor missing", model.canRead() && pack.canRead() && predictor.canRead())
         val activity = ActivityScenario.launch(MainActivity::class.java)
-        // On battery, `svc power stayon` does nothing: the screen times out, the phone dozes and
-        // the CPU is held back (a 3000 MB run fell to 0.55 tok/s). Keep the screen on from here.
-        activity.onActivity { it.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         try {
             report("phone: avail ${availMb()} MB at the start")
             // `-e moe.setups nopack,pack` (am instrument) picks setups and their order, to tell

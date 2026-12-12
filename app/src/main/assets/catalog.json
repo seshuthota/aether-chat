@@ -155,6 +155,27 @@
       "backends": ["cpu"],
       "context": 40960,
       "notes": "Thinks by default; runs on the CPU only"
+    },
+    {
+      "id": "minicpm5-15b-a2.5b-q4_k_m",
+      "name": "MiniCPM5 15B A2.5B",
+      "family": "MiniCPM5",
+      "repo": "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+      "revision": "9f0e57b2c67d789c4d746ea10090653fa37886c9",
+      "file": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "size": 9115883936,
+      "sha256": "658e7b698a9ad0a7bd061b9a676a48c5c6acc0cf8bb98e327d6b3c8b306cf523",
+      "backends": ["cpu"],
+      "context": 524288,
+      "notes": "The largest here: 15B weights, 2.5B used per token. For phones with 12 GB of memory or more",
+      "predictor": {
+        "repo": "openbmb/MiniCPM5-15B-A2.5B-Q4_K_M-LCO-GGUF",
+        "revision": "c38d52c83036aec7effd7c4e2c25a7f1ae321d15",
+        "file": "MiniCPM5-15B-A2_5B-expert_prefetch_predictor.safetensors",
+        "size": 35395232,
+        "sha256": "fb16788d18e9b7317042738e107364fe7a2b9bd2f7a3f1195bc493b7e7b40ad4"
+      },
+      "expertPackBytes": 8206422016
     }
   ]
 }

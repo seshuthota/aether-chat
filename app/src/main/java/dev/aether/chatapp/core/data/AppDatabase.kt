@@ -125,6 +125,9 @@ interface DownloadDao {
     @Query("UPDATE downloads SET bytesDone = :bytes WHERE id = :id")
     suspend fun updateBytes(id: String, bytes: Long)
 
+    @Query("SELECT * FROM downloads WHERE targetPath = :path ORDER BY createdAt DESC LIMIT 1")
+    suspend fun byTarget(path: String): DownloadEntity?
+
     @Query("SELECT * FROM downloads WHERE state = :state")
     suspend fun inState(state: String): List<DownloadEntity>
 
@@ -184,6 +187,12 @@ data class MessageEntity(
     val backend: String? = null,
     val modelName: String? = null,
     val createdAt: Long,
+    // A mixture-of-experts model's cache during this reply (ExpertStats).
+    val expertCacheMb: Int? = null,
+    val expertHits: Long? = null,
+    val expertMisses: Long? = null,
+    val expertBytesRead: Long? = null,
+    val expertWaitMs: Double? = null,
 )
 
 @Entity(tableName = "model_settings")
@@ -200,6 +209,8 @@ data class ModelSettingsEntity(
     val lookup: Int,
     val useFamilyDefaults: Boolean,
     val fixedSeed: Long? = null,
+    /** A mixture-of-experts model's cache in MB; null decides from the free memory. */
+    val expertCacheMb: Int? = null,
 )
 
 @Dao
@@ -287,7 +298,9 @@ interface MessageDao {
         """
         UPDATE messages SET content = :content, state = :state, finish = :finish,
             prefillTokens = :prefillTokens, reusedTokens = :reusedTokens, prefillMs = :prefillMs,
-            decodeTokens = :decodeTokens, decodeMs = :decodeMs, backend = :backend
+            decodeTokens = :decodeTokens, decodeMs = :decodeMs, backend = :backend,
+            expertCacheMb = :expertCacheMb, expertHits = :expertHits, expertMisses = :expertMisses,
+            expertBytesRead = :expertBytesRead, expertWaitMs = :expertWaitMs
         WHERE id = :id
         """,
     )
@@ -302,6 +315,11 @@ interface MessageDao {
         decodeTokens: Int?,
         decodeMs: Double?,
         backend: String?,
+        expertCacheMb: Int?,
+        expertHits: Long?,
+        expertMisses: Long?,
+        expertBytesRead: Long?,
+        expertWaitMs: Double?,
     )
 
     @Query("UPDATE messages SET state = 'STOPPED' WHERE conversationId = :id AND state = 'STREAMING'")
@@ -340,7 +358,7 @@ interface ModelSettingsDao {
         ModelEntity::class, DownloadEntity::class, ConversationEntity::class, MessageEntity::class, ModelSettingsEntity::class,
         TalkEntity::class, TalkTurnEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -396,6 +414,18 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         TALK_TABLES_SQL.forEach(db::execSQL)
+    }
+}
+
+/** Mixture-of-experts models (docs/moe.md): the cache setting, and what the cache did for a reply. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE model_settings ADD COLUMN expertCacheMb INTEGER")
+        db.execSQL("ALTER TABLE messages ADD COLUMN expertCacheMb INTEGER")
+        db.execSQL("ALTER TABLE messages ADD COLUMN expertHits INTEGER")
+        db.execSQL("ALTER TABLE messages ADD COLUMN expertMisses INTEGER")
+        db.execSQL("ALTER TABLE messages ADD COLUMN expertBytesRead INTEGER")
+        db.execSQL("ALTER TABLE messages ADD COLUMN expertWaitMs REAL")
     }
 }
 

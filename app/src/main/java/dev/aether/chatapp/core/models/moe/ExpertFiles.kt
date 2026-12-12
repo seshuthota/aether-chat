@@ -22,7 +22,11 @@ class ExpertPaths(val model: File) {
 
     /** Where the engine writes the pack before renaming it: the pack's name with `.partial` for `.experts`. */
     val packPartial = File(model.parentFile, "$base.partial")
-    val predictor = File(model.parentFile, "$base.predictor.safetensors")
+    val predictor = File(model.parentFile, "$base$PREDICTOR_SUFFIX")
+
+    companion object {
+        const val PREDICTOR_SUFFIX = ".predictor.safetensors"
+    }
 
     /** The bytes the companions take on disk. */
     fun bytes(): Long = pack.length() + packPartial.length() + predictor.length()

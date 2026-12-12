@@ -116,6 +116,9 @@ fun LibraryScreen(
             onCancel = vm::cancel,
             onDelete = { deleteTarget = it },
             onBuildPack = vm::buildPack,
+            onGetPredictor = { model ->
+                if (vm.predictorEntry(model) != null) vm.getPredictor(model) else importer.launch(arrayOf("*/*"))
+            },
             onAllowMobileData = vm::setAllowMobileData,
             onOpenCatalogModel = { model -> vm.openRepo(model.repo, model.revision, model.name, model) },
             onSearch = vm::search,
@@ -172,6 +175,8 @@ data class LibraryActions(
     val onDelete: (ModelEntity) -> Unit = {},
     /** Tries a failed expert pack again. */
     val onBuildPack: (ModelEntity) -> Unit = {},
+    /** Downloads a missing predictor, or asks for the file when the catalog has none for the model. */
+    val onGetPredictor: (ModelEntity) -> Unit = {},
     val onAllowMobileData: (Boolean) -> Unit = {},
     val onOpenCatalogModel: (CatalogModel) -> Unit = {},
     /** The query as typed; the search waits for typing to pause. */

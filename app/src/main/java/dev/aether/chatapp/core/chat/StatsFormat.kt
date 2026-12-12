@@ -12,10 +12,17 @@ fun formatStats(stats: ChatStats): String {
         ""
     }
     val reused = if (stats.reusedTokens > 0) " · reused ${stats.reusedTokens}" else ""
+    val experts = stats.experts?.let { e ->
+        listOfNotNull(
+            e.hitPercent?.let { "experts ${String.format(Locale.US, "%.1f", it)}% from memory" },
+            e.mbPerToken(stats.prefillTokens + stats.decodeTokens)?.let { "${it.roundToLong()} MB read/tok" },
+            "waited ${String.format(Locale.US, "%.1f", e.waitMs / 1000)} s",
+        ).joinToString(" · ", prefix = " · ")
+    }.orEmpty()
     val end = when (stats.finish) {
         FinishReason.LENGTH -> " · cut at limit"
         FinishReason.CANCELLED -> " · stopped"
         else -> ""
     }
-    return prefill + decode + reused + end
+    return prefill + decode + reused + experts + end
 }

@@ -9,6 +9,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import dev.aether.chatapp.core.models.download.DownloadWorker
+import dev.aether.chatapp.core.models.moe.ExpertPaths
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -67,6 +68,9 @@ class DownloadRepository(
         File(row.targetPath).delete()
         File(row.targetPath + ".part").delete()
         dao.delete(id)
+        // A model's predictor was downloaded for it: it goes too.
+        val predictor = ExpertPaths(File(row.targetPath)).predictor.path
+        if (predictor != row.targetPath) dao.byTarget(predictor)?.let { cancel(it.id) }
     }
 
     /**

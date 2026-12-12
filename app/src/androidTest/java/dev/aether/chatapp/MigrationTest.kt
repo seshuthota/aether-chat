@@ -7,6 +7,7 @@ import dev.aether.chatapp.core.data.AppDatabase
 import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.MIGRATION_3_4
+import dev.aether.chatapp.core.data.MIGRATION_4_5
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +100,37 @@ class MigrationTest {
             database.query("SELECT COUNT(*) FROM talk_turns").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals("a talk's turns go with it", 0, cursor.getInt(0))
+            }
+        }
+    }
+
+    /** Mixture-of-experts models: every setting and message stays, the new columns are empty. */
+    @Test
+    fun migratesFrom4To5() {
+        helper.createDatabase(db, 4).apply {
+            execSQL(
+                "INSERT INTO model_settings (modelId, backend, cores, contextLength, systemPrompt, temperature, topP, " +
+                    "maxTokens, thinking, lookup, useFamilyDefaults, fixedSeed) " +
+                    "VALUES ('m', 'GPU', '2-7', 2048, NULL, 0.3, 0.9, 512, -1, 0, 0, NULL)",
+            )
+            execSQL(
+                "INSERT INTO messages (conversationId, position, role, content, state, decodeTokens, createdAt) " +
+                    "VALUES (1, 0, 'ASSISTANT', 'Hello', 'COMPLETE', 7, 1)",
+            )
+            close()
+        }
+        helper.runMigrationsAndValidate(db, 5, true, MIGRATION_4_5).use { database ->
+            database.query("SELECT backend, contextLength, expertCacheMb FROM model_settings").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("GPU", cursor.getString(0))
+                assertEquals(2048, cursor.getInt(1))
+                assertEquals(true, cursor.isNull(2))
+            }
+            database.query("SELECT content, decodeTokens, expertHits, expertWaitMs FROM messages").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("Hello", cursor.getString(0))
+                assertEquals(7, cursor.getInt(1))
+                assertEquals(true, cursor.isNull(2) && cursor.isNull(3))
             }
         }
     }

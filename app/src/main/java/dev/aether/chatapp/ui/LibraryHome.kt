@@ -95,7 +95,7 @@ internal fun HomeContent(state: LibraryUiState, actions: LibraryActions, fileExi
                 fileExists(model.path),
                 experts = state.experts[model.id],
                 onBuildPack = { actions.onBuildPack(model) },
-                onAddPredictor = actions.onImport,
+                onAddPredictor = { actions.onGetPredictor(model) },
                 onChat = { actions.onChatWithModel(model) },
                 onDelete = { actions.onDelete(model) },
             )
@@ -279,7 +279,7 @@ private fun ExpertRows(state: ExpertState, onBuildPack: () -> Unit, onAddPredict
         when (val predictor = state.predictor) {
             PredictorCheck.Tested -> ExpertRow("Predictor ready")
             PredictorCheck.Other -> ExpertRow("Predictor ready · not the tested file")
-            null -> ExpertRow("Predictor needed", "Add", onAddPredictor, failed = true)
+            null -> ExpertRow("Predictor needed", "Get", onAddPredictor, failed = true)
             else -> ExpertRow(
                 "Wrong predictor. ${(predictor as? PredictorCheck.WrongModel)?.reason ?: "The file is damaged."}",
                 "Replace",

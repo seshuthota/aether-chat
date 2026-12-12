@@ -3,7 +3,6 @@ package dev.aether.chatapp
 import android.net.Uri
 import android.os.SystemClock
 import android.system.Os
-import android.view.WindowManager
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -45,6 +45,9 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class ExpertFilesDeviceTest {
+    @get:Rule
+    val screen = KeepScreenOn()
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val shared = File("/data/local/tmp/aether")
     private val source = File(shared, "MiniCPM5-15B-A2.5B-Q4_K_M.gguf")
@@ -63,7 +66,6 @@ class ExpertFilesDeviceTest {
         val paths = ExpertPaths(model)
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val activity = ActivityScenario.launch(MainActivity::class.java)
-        activity.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         try {
             val experts = ExpertRepository(context, db.models())
             val models = ModelRepository(context, db.models(), EngineHost(context.filesDir), experts)

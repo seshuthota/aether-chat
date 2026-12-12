@@ -12,6 +12,18 @@ enum class MessageState { COMPLETE, STREAMING, STOPPED, ERROR }
 /** Why a reply ended, independent of the engine's own enum. */
 enum class FinishReason { LENGTH, END_OF_TURN, STOP, CANCELLED }
 
+/**
+ * What a mixture-of-experts model's cache did for one reply (docs/moe.md X4):
+ * experts needed that were in memory or not, the bytes read from storage and
+ * the time the reply waited for them.
+ */
+data class ExpertStats(val cacheMb: Int, val hits: Long, val misses: Long, val bytesRead: Long, val waitMs: Double) {
+    val hitPercent: Double? get() = (hits + misses).takeIf { it > 0 }?.let { hits * 100.0 / it }
+
+    /** MB read for each token worked through, the prompt's included. */
+    fun mbPerToken(tokens: Int): Double? = tokens.takeIf { it > 0 }?.let { bytesRead / 1e6 / it }
+}
+
 /** What one reply did, copied out of the engine's Stats. */
 data class ChatStats(
     val prefillTokens: Int,
@@ -21,6 +33,7 @@ data class ChatStats(
     val reusedTokens: Int,
     val replyTokens: Int,
     val finish: FinishReason,
+    val experts: ExpertStats? = null,
 )
 
 /** A message as the UI shows it. [modelName] is the model that wrote a reply. */

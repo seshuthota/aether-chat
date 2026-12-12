@@ -26,6 +26,8 @@ import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.data.ConversationSummary
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.engine.ExpertInfo
+import dev.aether.chatapp.core.chat.ExpertStats
 import dev.aether.chatapp.core.data.ExpertState
 import dev.aether.chatapp.core.data.PackState
 import dev.aether.chatapp.core.models.moe.PredictorCheck
@@ -195,6 +197,34 @@ class ScreenshotTest {
     @Test
     fun settings() = shoot("settings") {
         ChatSettingsContent(qwen, settings, null, 8192, { _, _ -> }, {})
+    }
+
+    private val mini = qwen.copy(
+        id = "mini", name = "MiniCPM5 15B A2.5B", family = "MiniCPM5", architecture = "minicpm5_moe",
+        fileType = "Q4_K_M", sizeBytes = 9_115_883_936, backends = 1, contextLength = 524_288,
+    )
+
+    @Test
+    fun expertSettings() = shoot("expert-settings") {
+        ChatSettingsContent(mini, settings.copy(expertCacheMb = 3000), null, 8192, { _, _ -> }, {}, hasExperts = true)
+    }
+
+    @Test
+    fun expertChat() = shoot("expert-chat") {
+        val stats = ChatStats(
+            65, 2600.0, 256, 14_900.0, 0, 256, FinishReason.END_OF_TURN,
+            ExpertStats(3500, hits = 131_000, misses = 9_000, bytesRead = 33_400_000_000, waitMs = 3_400.0),
+        )
+        val state = ChatUiState(
+            conversationId = 1, title = "Experts", model = mini, models = listOf(mini), settings = settings, hasExperts = true,
+            messages = listOf(
+                UiMessage(1, ChatRole.USER, "How does a mixture of experts run on a phone?"),
+                UiMessage(2, ChatRole.ASSISTANT, "Each token uses 16 of 160 experts a layer, so most stay in storage.", stats = stats, modelName = mini.name),
+            ),
+            ramBytes = 4_500_000_000, totalRamBytes = 15_700_000_000,
+        )
+        val info = EngineInfo(mini.name, Backend.CPU, 800, true, 4096, experts = ExpertInfo(3500, fromPack = true))
+        ChatContent(state, EngineState.Ready(info), "", ChatActions())
     }
 
     private val catalog = listOf(

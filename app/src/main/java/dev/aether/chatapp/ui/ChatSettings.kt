@@ -49,6 +49,7 @@ import dev.aether.chatapp.core.data.ConversationRepository
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.ModelSettingsEntity
 import dev.aether.chatapp.core.engine.Backend
+import dev.aether.chatapp.core.models.moe.ExpertCache
 
 /** Per-model settings, full screen: the model, how it runs, how it answers. */
 @Composable
@@ -56,6 +57,7 @@ internal fun ChatSettingsScreen(
     model: ModelEntity,
     settings: ModelSettingsEntity,
     systemPrompt: String?,
+    hasExperts: Boolean,
     onSave: (ModelSettingsEntity, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -67,7 +69,7 @@ internal fun ChatSettingsScreen(
         if (info.totalMem >= 8L * 1024 * 1024 * 1024) 8192 else 4096
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ChatSettingsContent(model, settings, systemPrompt, ramCap, onSave, onDismiss)
+        ChatSettingsContent(model, settings, systemPrompt, ramCap, onSave, onDismiss, hasExperts)
     }
 }
 
@@ -79,8 +81,10 @@ fun ChatSettingsContent(
     ramCap: Int,
     onSave: (ModelSettingsEntity, String?) -> Unit,
     onDismiss: () -> Unit,
+    hasExperts: Boolean = false,
 ) {
     var backend by remember(settings) { mutableStateOf(settings.backend) }
+    var expertCache by remember(settings) { mutableStateOf(settings.expertCacheMb) }
     var cores by remember(settings) { mutableStateOf(settings.cores) }
     var context by remember(settings) { mutableStateOf(settings.contextLength.toString()) }
     var prompt by remember(systemPrompt) { mutableStateOf(systemPrompt.orEmpty()) }
@@ -100,7 +104,8 @@ fun ChatSettingsContent(
     var familyDefaults by remember(settings) { mutableStateOf(settings.useFamilyDefaults) }
     var seed by remember(settings) { mutableStateOf(settings.fixedSeed?.toString().orEmpty()) }
 
-    val sizeCap = if (model.sizeBytes > 2L * 1024 * 1024 * 1024) 4096 else 8192
+    // A mixture of experts holds a fixed cache, not its whole file.
+    val sizeCap = if (!hasExperts && model.sizeBytes > 2L * 1024 * 1024 * 1024) 4096 else 8192
     val maxContext = minOf(model.contextLength.takeIf { it > 0 } ?: 4096, ramCap, sizeCap)
     val contextValue = context.toIntOrNull()
     val maxTokensValue = maxTokens.toIntOrNull()
@@ -138,6 +143,7 @@ fun ChatSettingsContent(
                                 lookup = if (lookup) 3 else 0,
                                 useFamilyDefaults = familyDefaults,
                                 fixedSeed = seedValue,
+                                expertCacheMb = expertCache,
                             ),
                             prompt.trim().takeIf { it.isNotEmpty() },
                         )
@@ -166,13 +172,32 @@ fun ChatSettingsContent(
                 }
 
                 SectionTitle("How it runs")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    Backend.entries.forEachIndexed { i, entry ->
-                        SegmentedButton(
-                            selected = backend == entry.name,
-                            onClick = { backend = entry.name },
-                            shape = SegmentedButtonDefaults.itemShape(i, Backend.entries.size),
-                        ) { Text(entry.label) }
+                if (hasExperts) {
+                    Text("Runs on the CPU, reading its experts from storage.", style = MetaText)
+                    Text("Expert cache", style = MaterialTheme.typography.labelLarge)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val options = listOf<Int?>(null) + ExpertCache.SIZES_MB.reversed()
+                        options.forEachIndexed { i, size ->
+                            SegmentedButton(
+                                selected = expertCache == size,
+                                onClick = { expertCache = size },
+                                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                            ) { Text(size?.let { "${it / 1000.0} GB" } ?: "Auto") }
+                        }
+                    }
+                    Text(
+                        "More is faster but takes memory from other apps. Auto picks the largest the phone has room for when the model loads.",
+                        style = MetaText,
+                    )
+                } else {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        Backend.entries.forEachIndexed { i, entry ->
+                            SegmentedButton(
+                                selected = backend == entry.name,
+                                onClick = { backend = entry.name },
+                                shape = SegmentedButtonDefaults.itemShape(i, Backend.entries.size),
+                            ) { Text(entry.label) }
+                        }
                     }
                 }
                 OutlinedTextField(

@@ -221,7 +221,7 @@ fun repoSupport(gguf: HfGguf?, repoId: String): RepoSupport {
             arch == "qwen35" -> "Qwen3.5 runs on the CPU only."
             arch == "minicpm5_moe" ->
                 "MiniCPM5 is a mixture of experts: it runs on the CPU only, reads its experts from storage, " +
-                    "and needs its expert predictor."
+                    "and needs its expert predictor. The catalog has it with everything it needs."
             arch in GgufReader.CHAT_ARCHITECTURES && gguf.chatTemplate == null ->
                 "No chat template: a base model, which continues text rather than answers."
             support == ModelSupport.EXPERIMENTAL -> "Chats in plain ChatML; not checked for this model."
@@ -229,7 +229,7 @@ fun repoSupport(gguf: HfGguf?, repoId: String): RepoSupport {
         }
         arch in GgufReader.CHAT_ARCHITECTURES -> "The engine does not render this model's chat template yet."
         else -> "The engine does not run the $arch architecture yet. It runs Qwen2.5, Qwen3, Qwen3.5, SmolLM2, " +
-            "Llama 3.2, LFM3, Gemma 3 and Gemma 4."
+            "Llama 3.2, LFM3, Gemma 3, Gemma 4 and MiniCPM5."
     }
     return RepoSupport(support, reason)
 }

@@ -54,6 +54,7 @@ import dev.aether.chatapp.core.engine.LiveReply
 import java.util.Locale
 import androidx.compose.material3.LinearProgressIndicator
 import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.ExpertStats
 import kotlin.math.roundToLong
 
 // --- Composer -----------------------------------------------------------------
@@ -404,6 +405,20 @@ private fun StatsPanel(
                 ),
                 Modifier.weight(1f),
             )
+        }
+        val experts = last?.experts ?: info?.experts?.let { ExpertStats(it.cacheMb, 0, 0, 0, 0.0) }
+        if (experts != null && info?.experts != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                StatColumn("Expert cache", "${info.experts.cacheMb / 1000.0} GB", listOf(if (info.experts.fromPack) "expert pack" else "model file"), Modifier.weight(1.2f))
+                StatColumn("From memory", experts.hitPercent?.let { "${oneDecimal(it)}%" } ?: "–", listOf("of experts used"), Modifier.weight(1.2f))
+                StatColumn(
+                    "Read",
+                    last?.let { experts.mbPerToken(it.prefillTokens + it.decodeTokens) }?.let { "${it.roundToLong()} MB/tok" } ?: "–",
+                    listOf("waited ${oneDecimal(experts.waitMs / 1000)} s"),
+                    Modifier.weight(1f),
+                )
+            }
         }
         if (capacity > 0) {
             Spacer(Modifier.height(8.dp))

@@ -1,14 +1,22 @@
 package dev.aether.chatapp.core.engine
 
+import android.util.Log
 import dev.aether.Aether
 import dev.aether.AetherException
 import dev.aether.Utf8Stream
 import dev.aether.chatapp.core.chat.ChatMessage
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.ExpertStats
 import dev.aether.chatapp.core.chat.FinishReason
+import dev.aether.chatapp.core.chat.formatStats
 import dev.aether.chatapp.core.models.LocalModel
+import dev.aether.chatapp.core.models.gguf.GgufInfo
 import dev.aether.chatapp.core.models.gguf.GgufReader
+import dev.aether.chatapp.core.models.moe.ExpertCache
+import dev.aether.chatapp.core.models.moe.ExpertPaths
+import dev.aether.chatapp.core.models.moe.PredictorMissingException
+import dev.aether.chatapp.core.models.moe.packReady
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,7 +35,21 @@ import kotlin.coroutines.CoroutineContext
 
 enum class Backend(val label: String) { CPU("CPU"), GPU("GPU"), DSP("DSP") }
 
-data class LoadOpts(val cores: String = "2-7", val maxSeq: Int = 4096)
+data class LoadOpts(
+    val cores: String = "2-7",
+    val maxSeq: Int = 4096,
+    /** A mixture-of-experts model's cache; null decides from the free memory ([ExpertCache]). */
+    val expertCacheMb: Int? = null,
+)
+
+/** How a mixture-of-experts model was opened. */
+data class ExpertInfo(
+    val cacheMb: Int,
+    /** Reading from the expert pack; else from the model file, about a fifth slower. */
+    val fromPack: Boolean,
+    /** There was a pack and the engine refused it: it was deleted and needs building again. */
+    val packRefused: Boolean = false,
+)
 
 data class EngineInfo(
     val modelName: String,
@@ -37,12 +59,16 @@ data class EngineInfo(
     val contextLength: Int,
     /** Whether the model's template renders tools, for [EngineHost.chatTools]. */
     val tools: Boolean = false,
+    /** Set for a mixture-of-experts model. */
+    val experts: ExpertInfo? = null,
 )
 
 data class Loaded(
     val info: EngineInfo,
     val fallbackFrom: Backend? = null,
     val fallbackError: String? = null,
+    /** The session was already open. */
+    val reused: Boolean = false,
 )
 
 sealed interface EngineState {
@@ -58,11 +84,6 @@ sealed interface EngineState {
 
 /** A [EngineHost.load] refused because [owner] holds the engine ([EngineHost.reserve]). */
 class EngineReservedException(val owner: String) : IllegalStateException("$owner is using the engine")
-
-/** A mixture-of-experts model, which the app cannot open yet (docs/moe.md X3). */
-class MoeNotReadyException(model: String) : IllegalStateException(
-    "$model is a mixture-of-experts model. It needs its expert pack and predictor, which the app cannot load yet.",
-)
 
 /**
  * One model in memory (PLAN.md rule 7): the part of [EngineHost] a talk
@@ -135,7 +156,11 @@ sealed interface ChatEvent {
  * backend or options change, and reuses it otherwise (so the KV cache
  * survives between turns).
  */
-class EngineHost(private val filesDir: File) : EngineReservation {
+class EngineHost(
+    private val filesDir: File,
+    /** The phone's free memory, which sizes a mixture-of-experts model's cache. */
+    private val availableMemory: () -> Long = { Long.MAX_VALUE },
+) : EngineReservation {
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "aether-engine") }
     private val dispatcher: CoroutineContext = thread.asCoroutineDispatcher()
 
@@ -161,11 +186,11 @@ class EngineHost(private val filesDir: File) : EngineReservation {
     suspend fun load(model: LocalModel, backend: Backend, opts: LoadOpts = LoadOpts()): Result<Loaded> =
         withContext(dispatcher) {
             reservedBy?.let { return@withContext Result.failure(EngineReservedException(it)) }
-            val key = "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}"
+            val key = keyOf(model, backend, opts)
             val current = info
             if (session != null && loadedKey == key && current != null) {
                 _state.value = EngineState.Ready(current)
-                return@withContext Result.success(Loaded(current))
+                return@withContext Result.success(Loaded(current, reused = true))
             }
 
             closeLocked()
@@ -194,11 +219,10 @@ class EngineHost(private val filesDir: File) : EngineReservation {
 
     private fun openInfo(model: LocalModel, backend: Backend, opts: LoadOpts, started: Long): EngineInfo {
         // A mixture-of-experts file opened whole would map every expert into
-        // memory (MiniCPM5: 9 GB). It needs the expert path (docs/moe.md X3).
-        if (runCatching { GgufReader.parse(model.file).hasRoutedExperts }.getOrDefault(false)) {
-            throw MoeNotReadyException(model.name)
-        }
-        session = when (backend) {
+        // memory (MiniCPM5: 9 GB): it has its own way in.
+        val moe = runCatching { GgufReader.parse(model.file) }.getOrNull()?.takeIf { it.hasRoutedExperts }
+        val experts = moe?.let { openExperts(model, it, opts) }
+        if (experts == null) session = when (backend) {
             Backend.CPU -> Aether.open(model.file.path, opts.cores, opts.maxSeq)
             Backend.GPU -> Aether.openGpu(model.file.path, opts.cores, opts.maxSeq)
             Backend.DSP -> Aether.openDsp(model.file.path, filesDir.path, opts.maxSeq)
@@ -206,16 +230,58 @@ class EngineHost(private val filesDir: File) : EngineReservation {
         val s = session ?: error("engine returned no session")
         val loaded = EngineInfo(
             modelName = model.name,
-            backend = backend,
+            // Experts run on the CPU only, whatever the setting says.
+            backend = if (experts != null) Backend.CPU else backend,
             loadMs = (System.nanoTime() - started) / 1_000_000,
             promptOnCpu = s.promptOnCpu,
             contextLength = s.contextLength,
             tools = s.hasTools(),
+            experts = experts,
         )
         info = loaded
-        loadedKey = "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}"
+        loadedKey = keyOf(model, backend, opts)
         _state.value = EngineState.Ready(loaded)
         return loaded
+    }
+
+    /**
+     * What a session was opened with. An expert pack that has come (or gone)
+     * since makes it another session: the next turn then reads from the pack.
+     */
+    private fun keyOf(model: LocalModel, backend: Backend, opts: LoadOpts): String {
+        val pack = ExpertPaths(model.file).pack.exists()
+        return "${model.file.absolutePath}|$backend|${opts.cores}|${opts.maxSeq}|${opts.expertCacheMb}|$pack"
+    }
+
+    /** Opens a mixture-of-experts model: its predictor (required), its pack when there is one. */
+    private fun openExperts(model: LocalModel, info: GgufInfo, opts: LoadOpts): ExpertInfo {
+        val paths = ExpertPaths(model.file)
+        if (!paths.predictor.isFile) throw PredictorMissingException(model.name)
+        val cacheMb = ExpertCache.sizeFor(availableMemory(), opts.maxSeq, opts.expertCacheMb)
+        fun open(pack: File?) = Aether.openExperts(
+            model.file.path,
+            opts.cores,
+            opts.maxSeq,
+            cacheMb,
+            expertPack = pack?.path,
+            expertPredictor = paths.predictor.path,
+        )
+        if (!packReady(paths.pack, info)) {
+            session = open(null)
+            return ExpertInfo(cacheMb, fromPack = false)
+        }
+        try {
+            session = open(paths.pack)
+            return ExpertInfo(cacheMb, fromPack = true)
+        } catch (e: AetherException) {
+            // If the model opens without the pack, the pack was at fault (one
+            // of another file, or damaged): it is only a copy, so drop it.
+            // Anything else fails the same way again and is shown.
+            session = open(null)
+            Log.w(TAG, "the expert pack of ${model.name} was refused: ${e.message}")
+            paths.pack.delete()
+            return ExpertInfo(cacheMb, fromPack = false, packRefused = true)
+        }
     }
 
     private fun fail(e: Exception, model: LocalModel, backend: Backend) {
@@ -272,6 +338,7 @@ class EngineHost(private val filesDir: File) : EngineReservation {
             _live.value = LiveReply(System.nanoTime(), null, 0, null)
             val utf8 = Utf8Stream()
             try {
+                val cacheBefore = s.expertCacheStats()
                 val (stats, toolReply) = call(
                     s,
                     Aether.OnPrompt { done, total ->
@@ -287,7 +354,10 @@ class EngineHost(private val filesDir: File) : EngineReservation {
                         !stopFlag.get() && open.get()
                     },
                 )
-                out.trySend(ChatEvent.Done(stats.toChatStats(), toolReply))
+                val experts = info?.experts?.let { expertStats(it, cacheBefore, s.expertCacheStats()) }
+                val done = stats.toChatStats().copy(experts = experts)
+                if (experts != null) Log.i(TAG, "reply: ${formatStats(done)}, cache ${experts.cacheMb} MB, pack ${info?.experts?.fromPack}")
+                out.trySend(ChatEvent.Done(done, toolReply))
             } catch (e: AetherException) {
                 out.trySend(ChatEvent.Failed(if (e.kind == AetherException.Kind.CONTEXT_FULL) ContextFullException(e) else e))
             } catch (e: Throwable) {
@@ -364,6 +434,22 @@ class EngineHost(private val filesDir: File) : EngineReservation {
         info = null
         loadedKey = null
     }
+
+    private companion object {
+        const val TAG = "AetherMoe"
+    }
+}
+
+/** One reply's part of the session's running counts. */
+private fun expertStats(info: ExpertInfo, before: Aether.ExpertCacheStats?, after: Aether.ExpertCacheStats?): ExpertStats? {
+    if (after == null) return null
+    return ExpertStats(
+        cacheMb = info.cacheMb,
+        hits = after.hits - (before?.hits ?: 0),
+        misses = after.misses - (before?.misses ?: 0),
+        bytesRead = after.bytesRead - (before?.bytesRead ?: 0),
+        waitMs = after.waitMs - (before?.waitMs ?: 0.0),
+    )
 }
 
 /**

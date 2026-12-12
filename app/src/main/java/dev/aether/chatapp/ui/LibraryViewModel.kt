@@ -18,6 +18,8 @@ import dev.aether.chatapp.core.models.gguf.GgufInfo
 import dev.aether.chatapp.core.models.gguf.ModelSupport
 import dev.aether.chatapp.core.models.gguf.previewGguf
 import dev.aether.chatapp.core.models.hf.HfFile
+import dev.aether.chatapp.core.models.moe.ExpertPaths
+import dev.aether.chatapp.core.models.moe.PredictorFile
 import dev.aether.chatapp.core.models.hf.Checked
 import dev.aether.chatapp.core.models.hf.GgufVariant
 import dev.aether.chatapp.core.models.hf.HfModel
@@ -370,8 +372,21 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val target = File(File(filesDir, "models"), file.fileName)
             val sha = route.catalog?.sha256 ?: file.sha256
             val size = route.catalog?.size ?: file.sizeBytes
+            val entry = route.catalog
+            if (entry != null && entry.expertPackBytes > 0) {
+                // The pack is built after the download: say now that it would not fit.
+                val need = entry.totalBytes + entry.totalBytes / 10
+                val free = StatFs(filesDir.absolutePath).availableBytes
+                if (free < need) {
+                    _state.update {
+                        it.copy(notice = "Not enough free space: ${entry.name} and its expert pack need ${bytesLabel(need)}, ${bytesLabel(free)} available.")
+                    }
+                    return@launch
+                }
+            }
             _state.update { it.copy(busy = "Starting download…") }
             runCatching {
+                entry?.let { downloadPredictor(it, target) }
                 container.downloads.create(
                     repo = route.repo,
                     revision = rev,
@@ -390,6 +405,36 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    /** Queues [entry]'s predictor, stored next to [model], unless it is there or on its way. */
+    private suspend fun downloadPredictor(entry: CatalogModel, model: File) {
+        val predictor = entry.predictor ?: return
+        val target = ExpertPaths(model).predictor
+        // Another model's predictor does not count as there: this replaces it.
+        if (target.length() == predictor.size && PredictorFile.shapes(target) != null) return
+        if (_state.value.downloads.any { it.targetPath == target.path && DownloadState.inProgress(it.state) }) return
+        container.downloads.create(
+            repo = predictor.repo,
+            revision = predictor.revision,
+            file = predictor.file,
+            url = container.hf.downloadUrl(predictor.repo, predictor.revision, predictor.file).toString(),
+            sizeBytes = predictor.size,
+            sha256 = predictor.sha256,
+            target = target,
+        )
+    }
+
+    /** The catalog's predictor for a model of its family, for one that came without. */
+    fun getPredictor(model: ModelEntity) {
+        val entry = predictorEntry(model) ?: return
+        viewModelScope.launch {
+            runCatching { downloadPredictor(entry, File(model.path)) }
+                .onFailure { error -> _state.update { it.copy(notice = message(error)) } }
+        }
+    }
+
+    fun predictorEntry(model: ModelEntity): CatalogModel? =
+        _state.value.catalog.firstOrNull { it.predictor != null && it.family == model.family }
 
     /** The model a downloaded variant became, to chat with it. */
     fun modelFor(variant: GgufVariant): ModelEntity? =

@@ -13,6 +13,7 @@ import dev.aether.chatapp.core.data.ConversationRepository
 import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.MIGRATION_3_4
+import dev.aether.chatapp.core.data.MIGRATION_4_5
 import dev.aether.chatapp.core.data.DownloadRepository
 import dev.aether.chatapp.core.data.ExpertRepository
 import dev.aether.chatapp.core.data.ModelRepository
@@ -44,9 +45,13 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val engine = EngineHost(appContext.filesDir)
+    private fun availableMemory(): Long = ActivityManager.MemoryInfo()
+        .also { appContext.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        .availMem
+
+    val engine = EngineHost(appContext.filesDir, availableMemory = ::availableMemory)
     val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "aether.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         .build()
     val tokenStore = TokenStore(appContext)
     val appSettings = AppSettingsStore(appContext)
@@ -115,11 +120,7 @@ class AppContainer(context: Context) {
         engine = engine,
         files = { duplexFiles.check() },
         opener = AarDuplex.opener(appContext.filesDir.path),
-        availableMemory = {
-            ActivityManager.MemoryInfo()
-                .also { appContext.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-                .availMem
-        },
+        availableMemory = ::availableMemory,
     )
 
     /** The phone's headphones, for Talk's Start and its guard (6.5). */

@@ -56,6 +56,7 @@ import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.engine.Backend
+import dev.aether.chatapp.core.models.gguf.GgufReader
 import java.util.Locale
 import androidx.compose.material3.rememberModalBottomSheetState
 import java.io.File
@@ -188,6 +189,8 @@ fun ModelSheetContent(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+            } else if (selected.architecture in GgufReader.CPU_ONLY_ARCHITECTURES) {
+                Text("${selected.family} runs on the CPU only.", style = MetaText, modifier = Modifier.padding(top = 8.dp))
             } else if (Backend.GPU !in available) {
                 Text(
                     "GPU and DSP are off for this file: they need matrices in " +

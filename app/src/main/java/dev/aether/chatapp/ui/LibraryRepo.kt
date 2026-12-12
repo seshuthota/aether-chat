@@ -159,7 +159,7 @@ private fun HiddenVariants(hidden: List<GgufVariant>) {
     )
 }
 
-internal const val ENGINE_RUNS = "It runs Qwen2.5, Qwen3, Qwen3.5, SmolLM2, Llama 3.2, LFM3, Gemma 3 and Gemma 4 models."
+internal const val ENGINE_RUNS = "It runs Qwen2.5, Qwen3, Qwen3.5, SmolLM2, Llama 3.2, LFM3, Gemma 3, Gemma 4 and MiniCPM5 models."
 
 
 @Composable
@@ -169,6 +169,14 @@ private fun RepoHeader(state: LibraryUiState, route: LibraryRoute.Repo) {
         if (catalog != null) {
             catalog.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Text("${catalog.family} · up to ${catalog.context} tokens of context", style = MetaText)
+            if (catalog.expertPackBytes > 0) {
+                Text(
+                    "A mixture of experts: the app also downloads its predictor and then builds an expert pack " +
+                        "(${bytesLabel(catalog.expertPackBytes)}), once. ${bytesLabel(catalog.totalBytes)} on the phone in all.",
+                    style = MetaText,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             return@Column
         }
         val info = state.repoInfo ?: return@Column
@@ -219,8 +227,9 @@ private class VariantStatus(
 ) {
     val info = variant.info
     val size = catalog?.size ?: variant.sizeBytes
-    val fit = fitFor(size, totalRam)
-    val speed = speedFor(size)
+    private val inMemory = catalog?.memoryBytes ?: size
+    val fit = fitFor(inMemory, totalRam)
+    val speed = speedFor(inMemory)
     val prediction = if (catalog != null) Prediction.LIKELY else variant.runs(checked)
     val verified = catalog != null || checked == Checked.RUNS
     val reason: String? = when {

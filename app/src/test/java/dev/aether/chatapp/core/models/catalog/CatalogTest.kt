@@ -1,6 +1,9 @@
 package dev.aether.chatapp.core.models.catalog
 
 import dev.aether.chatapp.core.engine.Backend
+import dev.aether.chatapp.core.models.hf.Fit
+import dev.aether.chatapp.core.models.hf.fitFor
+import dev.aether.chatapp.core.models.moe.PredictorFile
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -28,6 +31,23 @@ class CatalogTest {
             assertTrue("${model.id} backends", model.backendSet.isNotEmpty())
             assertNotNull("${model.id} quantization", model.quantization)
         }
+    }
+
+    /** MiniCPM5 (docs/moe.md X5): the model, the predictor the engine was measured with, and the pack built after. */
+    @Test
+    fun theMixtureOfExpertsComesWithItsPredictor() {
+        val mini = catalog().single { it.expertPackBytes > 0 }
+        assertEquals("MiniCPM5", mini.family)
+        assertEquals(setOf(Backend.CPU), mini.backendSet)
+        assertEquals("Q4_K_M", mini.quantization)
+        val predictor = mini.predictor!!
+        assertEquals(PredictorFile.TESTED_BYTES, predictor.size)
+        assertEquals(PredictorFile.TESTED_SHA256, predictor.sha256)
+        assertEquals(40, predictor.revision.length)
+        assertEquals(9_115_883_936 + 35_395_232 + 8_206_422_016, mini.totalBytes)
+        // 2.9 GB in memory, not 9.1: it fits a 12 GB phone.
+        assertEquals(Fit.COMFORTABLE, fitFor(mini.memoryBytes, 12_000_000_000))
+        assertTrue(catalog().filter { it.expertPackBytes == 0L }.all { it.predictor == null && it.memoryBytes == it.size })
     }
 
     @Test

@@ -8,6 +8,16 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class CatalogFile(val models: List<CatalogModel>)
 
+/** A file a model needs beside its own: MiniCPM5's expert predictor. */
+@Serializable
+data class CatalogCompanion(
+    val repo: String,
+    val revision: String,
+    val file: String,
+    val size: Long,
+    val sha256: String,
+)
+
 @Serializable
 data class CatalogModel(
     val id: String,
@@ -21,7 +31,20 @@ data class CatalogModel(
     val backends: List<String> = emptyList(),
     val context: Int = 0,
     val notes: String? = null,
+    /** A mixture-of-experts model's trained predictor, downloaded with it. */
+    val predictor: CatalogCompanion? = null,
+    /** The expert pack the app builds after the download; 0 for a dense model. */
+    val expertPackBytes: Long = 0,
 ) {
+    /** Everything the model ends up taking on the phone. */
+    val totalBytes: Long get() = size + (predictor?.size ?: 0) + expertPackBytes
+
+    /**
+     * What it holds in memory, for "does it fit": a mixture of experts keeps
+     * a cache of them (2 GB at least), not all.
+     */
+    val memoryBytes: Long get() = if (expertPackBytes > 0) size - expertPackBytes + 2_000_000_000 else size
+
     val backendSet: Set<Backend>
         get() = backends.mapNotNull { name ->
             Backend.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }

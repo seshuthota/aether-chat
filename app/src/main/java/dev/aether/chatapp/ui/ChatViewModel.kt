@@ -114,6 +114,8 @@ data class ChatUiState(
     val pendingFiles: List<PendingFile> = emptyList(),
     /** Files already attached to messages in this chat. */
     val attachments: List<AttachedFile> = emptyList(),
+    /** Whether [model] is a mixture of experts (docs/moe.md): CPU only, with an expert cache. */
+    val hasExperts: Boolean = false,
     /** The build carries a Tavily key, so search does not use public instances. */
     val tavily: Boolean = false,
 )
@@ -145,6 +147,7 @@ class ChatViewModel(
                 if (conversation == null) return@collect
                 val model = conversation.modelId?.let { models.byId(it) }
                 val settings = model?.let { conversations.settingsFor(it) }
+                val hasExperts = model != null && hasExperts(model)
                 _state.update {
                     it.copy(
                         title = conversation.title,
@@ -152,6 +155,7 @@ class ChatViewModel(
                         model = model,
                         settings = settings,
                         trimmed = conversation.trimmed,
+                        hasExperts = hasExperts,
                     )
                 }
             }
@@ -341,10 +345,14 @@ class ChatViewModel(
         viewModelScope.launch {
             conversations.setModel(conversationId, model)
             val settings = conversations.settingsFor(model)
-            _state.update { it.copy(model = model, settings = settings) }
+            val hasExperts = hasExperts(model)
+            _state.update { it.copy(model = model, settings = settings, hasExperts = hasExperts) }
             engine.unload()
         }
     }
+
+    private suspend fun hasExperts(model: ModelEntity): Boolean =
+        withContext(Dispatchers.IO) { container.experts.expertModel(File(model.path)) != null }
 
     fun setBackend(backend: Backend) {
         val settings = _state.value.settings ?: return
@@ -395,12 +403,12 @@ class ChatViewModel(
         viewModelScope.launch {
             _state.update { it.copy(benchmarkRunning = true, benchmark = null, notice = "Measuring backends…") }
             val results = mutableListOf<BackendBenchmark>()
-            for (backend in Backend.entries) {
+            for (backend in Backend.entries.filter { it in model.backendSet }) {
                 try {
                     val loaded = engine.load(
                         model.toLocalModel(),
                         backend,
-                        LoadOpts(cores = settings.cores, maxSeq = settings.contextLength),
+                        settings.loadOpts(),
                     )
                     if (loaded.isFailure) continue
                     engine.resetStop()
@@ -511,7 +519,7 @@ class ChatViewModel(
                 val loaded = engine.load(
                     model.toLocalModel(),
                     backend,
-                    LoadOpts(cores = modelSettings.cores, maxSeq = modelSettings.contextLength),
+                    modelSettings.loadOpts(),
                 )
                 if (loaded.isFailure) {
                     val message = loaded.exceptionOrNull()?.message ?: "Could not load the model."
@@ -529,6 +537,12 @@ class ChatViewModel(
                 withContext(Dispatchers.IO) { GgufReader.baseModelNote(File(model.path)) }?.let { notices += it }
                 val info = loaded.getOrThrow()
                 val actualBackend = info.info.backend
+                val experts = info.info.experts
+                if (experts != null && !info.reused && !experts.fromPack) {
+                    notices += "Reading experts from the model file until the expert pack is ready: replies are slower."
+                    // Runs already after an import; after a refused pack this starts it again.
+                    withContext(Dispatchers.IO) { container.experts.build(File(model.path), model.name) }
+                }
                 if (info.fallbackFrom != null) {
                     notices += "${info.fallbackFrom.label} could not load ${model.name}; running on CPU. " +
                         info.fallbackError.orEmpty()
@@ -931,6 +945,9 @@ class ChatViewModel(
             else -> true
         },
     )
+
+    private fun ModelSettingsEntity.loadOpts() =
+        LoadOpts(cores = cores, maxSeq = contextLength, expertCacheMb = expertCacheMb)
 
     private companion object {
         const val MAX_ATTACHMENT_BYTES = 256 * 1024

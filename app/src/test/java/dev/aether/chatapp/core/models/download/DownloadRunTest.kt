@@ -142,6 +142,7 @@ class DownloadRunTest {
     private class FakeDao : DownloadDao {
         val rows = mutableMapOf<String, DownloadEntity>()
         override fun observeAll(): Flow<List<DownloadEntity>> = flowOf(rows.values.toList())
+        override suspend fun byTarget(path: String): DownloadEntity? = null
         override suspend fun byId(id: String) = rows[id]
         override suspend fun upsert(download: DownloadEntity) { rows[download.id] = download }
         override suspend fun update(id: String, bytes: Long, state: String, error: String?) {

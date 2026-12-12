@@ -6,6 +6,7 @@ import dev.aether.chatapp.AetherChatApp
 import dev.aether.chatapp.core.data.DownloadDao
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.models.moe.ExpertPaths
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,7 +123,12 @@ class DownloadRun(
                         ?: runCatching { container.tokenStore.load() }.getOrNull()
                 },
                 recordDownloaded = { target, row ->
-                    container.models.recordDownloaded(target, row.repo, row.revision, row.file, row.sha256)
+                    // A predictor is not a model of its own: the library shows it on its model's row.
+                    if (target.name.endsWith(ExpertPaths.PREDICTOR_SUFFIX)) {
+                        container.experts.refresh()
+                    } else {
+                        container.models.recordDownloaded(target, row.repo, row.revision, row.file, row.sha256)
+                    }
                 },
                 freeBytes = { dir ->
                     runCatching { StatFs(dir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)

@@ -40,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -85,6 +87,15 @@ fun ChatScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val engineState by vm.engineState.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
+
+    // With the screen off the phone slows the CPU to a crawl (X0: 0.55 tok/s
+    // in place of 16): a mixture-of-experts reply keeps it on.
+    val view = LocalView.current
+    val keepOn = state.streaming && state.hasExperts
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
+        onDispose { view.keepScreenOn = false }
+    }
 
     var showModels by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -181,6 +192,7 @@ fun ChatScreen(
                 model = model,
                 settings = settings,
                 systemPrompt = state.systemPrompt,
+                hasExperts = state.hasExperts,
                 onSave = { updated, prompt ->
                     vm.saveSettings(updated, prompt)
                     showSettings = false

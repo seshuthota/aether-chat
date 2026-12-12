@@ -2,6 +2,7 @@ package dev.aether.chatapp.core.data
 
 import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
+import dev.aether.chatapp.core.chat.ExpertStats
 import dev.aether.chatapp.core.chat.FamilySamplings
 import dev.aether.chatapp.core.chat.FinishReason
 import dev.aether.chatapp.core.chat.MessageState
@@ -85,6 +86,11 @@ class ConversationRepository(
             decodeTokens = stats?.decodeTokens,
             decodeMs = stats?.decodeMs,
             backend = backend,
+            expertCacheMb = stats?.experts?.cacheMb,
+            expertHits = stats?.experts?.hits,
+            expertMisses = stats?.experts?.misses,
+            expertBytesRead = stats?.experts?.bytesRead,
+            expertWaitMs = stats?.experts?.waitMs,
         )
     }
 
@@ -174,6 +180,9 @@ fun MessageEntity.toUi(): UiMessage = UiMessage(
             replyTokens = decodeTokens ?: 0,
             finish = finish?.let { runCatching { FinishReason.valueOf(it) }.getOrNull() }
                 ?: FinishReason.END_OF_TURN,
+            experts = expertCacheMb?.let {
+                ExpertStats(it, expertHits ?: 0, expertMisses ?: 0, expertBytesRead ?: 0, expertWaitMs ?: 0.0)
+            },
         )
     } else {
         null

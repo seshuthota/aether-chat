@@ -27,7 +27,9 @@ include(":app")
 val localProperties = java.util.Properties().apply {
     file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
-localProperties.getProperty("aether.local")?.let { path ->
+// AETHER_PINNED=1 ignores it for one build: the engine the app ships with.
+val pinned = providers.environmentVariable("AETHER_PINNED").orNull == "1"
+localProperties.getProperty("aether.local")?.takeUnless { pinned }?.let { path ->
     val dir = file(path)
     require(dir.isDirectory) { "aether.local=$path is not a directory (from local.properties)" }
     val android = File(dir, "android")
