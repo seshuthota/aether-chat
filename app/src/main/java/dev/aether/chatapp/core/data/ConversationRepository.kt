@@ -142,7 +142,7 @@ class ConversationRepository(
 
 /**
  * The first settings for a model: CPU, a safe context, and the family's
- * recommended sampling (FamilySampling.kt), which [ModelSettingsEntity.useFamilyDefaults]
+ * thinking, reply length and recommended sampling (FamilySampling.kt), which [ModelSettingsEntity.useFamilyDefaults]
  * keeps following until the user sets temperature and top-p themselves.
  */
 fun defaultModelSettings(model: ModelEntity): ModelSettingsEntity {
@@ -157,8 +157,8 @@ fun defaultModelSettings(model: ModelEntity): ModelSettingsEntity {
         systemPrompt = null,
         temperature = family.temperature,
         topP = family.topP,
-        maxTokens = ConversationRepository.DEFAULT_MAX_TOKENS,
-        thinking = -1,
+        maxTokens = family.firstMaxTokens,
+        thinking = family.firstThinking,
         lookup = 0,
         useFamilyDefaults = true,
         fixedSeed = null,

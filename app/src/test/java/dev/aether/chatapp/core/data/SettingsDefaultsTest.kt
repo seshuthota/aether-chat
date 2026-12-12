@@ -46,6 +46,17 @@ class SettingsDefaultsTest {
     }
 
     @Test
+    fun miniCpm5StartsWithThinkingOffAndALongerReply() {
+        val mini = defaultModelSettings(model("minicpm5_moe", "MiniCPM5", 524288))
+        assertEquals(0, mini.thinking)
+        assertEquals(1024, mini.maxTokens)
+        // The other families keep their template's default and 512 tokens.
+        val qwen = defaultModelSettings(model("qwen3", "Qwen3", 32768))
+        assertEquals(-1, qwen.thinking)
+        assertEquals(512, qwen.maxTokens)
+    }
+
+    @Test
     fun aSmallModelKeepsItsSmallerContext() {
         val settings = defaultModelSettings(model("llama", "SmolLM2", 2048))
         assertEquals(2048, settings.contextLength)

@@ -264,6 +264,19 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   the level it settles at is not known. Cool, the caps were already
   2400/2438 of 3532/4320 MHz. The cache matters too: at 2000 MB the waits
   are 23-39 % of an essay's decode time.
+- **R8 release build on the phone, 2026-12-12:** installs over the debug
+  build with models and chats kept; load, chat, follow-up, Markdown, library
+  rows and a restart work. Import, search, download, rename and delete were
+  not tried in it. With the automatic 3500 MB cache: 13.4 tok/s over 1535
+  tokens, 15.6 over 862 (not from a controlled temperature).
+- **Thinking starts off, longest reply 1024** (other families: the
+  template's default, 512). "Compare Canberra with Sydney in a table then
+  explain the history in detail" with thinking on spent 1536 tokens, and
+  with more room 3072 (5 minutes), without an answer; off, it answered in
+  full in 862 tokens, one minute. Two short puzzles with thinking on were
+  right in 164 and 319 tokens. Settings already saved for a model do not
+  change. The engine has no limit on reasoning alone; one that ends it and
+  starts the answer would be the real fix.
 - **Open:** cores 2-7 with a 3000 or 3500 MB cache from a cool start, a
   longer run to see where the speed settles, and the hand checks.
 

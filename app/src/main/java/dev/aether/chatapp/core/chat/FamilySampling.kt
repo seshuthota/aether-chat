@@ -18,6 +18,10 @@ data class FamilySampling(
     val repeatLastN: Int = 64,
     /** Whether the chat template reasons unless thinking is turned off. */
     val thinksByDefault: Boolean = false,
+    /** The thinking setting a new model starts with: -1 the template's own default, 0 off, 1 on. */
+    val firstThinking: Int = -1,
+    /** The longest reply a new model starts with. */
+    val firstMaxTokens: Int = 512,
 )
 
 object FamilySamplings {
@@ -53,9 +57,19 @@ object FamilySamplings {
     /**
      * MiniCPM5's own `general.sampling.*` keys (temperature 1.0, top-p 0.95,
      * no top-k), written by its authors into the GGUF. Its template reasons
-     * unless thinking is turned off.
+     * unless thinking is turned off, and an open question can keep it
+     * reasoning without end: 1536 tokens and then 3072, five minutes on the
+     * phone, gave no answer (2026-12-12). So it starts with thinking off; a
+     * larger [THINKING_ALLOWANCE] only made the wait longer.
      */
-    val MINICPM5 = FamilySampling(temperature = 1.0f, topP = 0.95f, topK = 0, thinksByDefault = true)
+    val MINICPM5 = FamilySampling(
+        temperature = 1.0f,
+        topP = 0.95f,
+        topK = 0,
+        thinksByDefault = true,
+        firstThinking = 0,
+        firstMaxTokens = 1024,
+    )
 
     /** Anything else: llama.cpp's defaults. */
     val OTHER = FamilySampling(temperature = 0.7f, topP = 0.9f, topK = 40, minP = 0.05f, repeatPenalty = 1.1f)
