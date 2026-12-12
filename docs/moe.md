@@ -239,12 +239,33 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   | essay 4 | 24 in 10.9 s | 2.6 tok/s | 95.8 % | 115 MB | 8.3 s |
 
   No crash or kill in 16 minutes; PSS steady at 4.7 GB, 4.2-4.4 GB
-  available. The fall from 13 to 2.6 tok/s is the processor, not the cache:
-  the hit rate stayed at 96 % and storage waits were a small part of each
-  reply (28 of about 190 s in essay 1). How much is heat alone needs a
-  cool start with battery saver off and no charger. If it holds, sustained
-  heat, not cache size, limits long chats; fewer cores may then be faster.
-- **Open:** that clean run, fewer cores when hot, and the hand checks.
+  available. **Do not use these speeds:** a stuck process of another project
+  (`tr`, from `/data/local/tmp/procs.sh`) was keeping a core busy all
+  through it, found afterwards. What each of that, battery saver and the hot
+  start cost is not known.
+- **Clean runs, 2026-12-12** (same test, pinned engine, battery saver off,
+  on battery, nothing else busy, both started at 37.0-37.4 °C skin). The
+  automatic cache differed, as free memory did: 2000 MB, then 3000 MB.
+
+  | Turn | Cores 2-7, 2000 MB | Cores 6-7, 3000 MB |
+  | --- | --- | --- |
+  | thinking, 400 tokens | 9.5 tok/s, waited 24.3 s | 10.8 tok/s, waited 9.8 s |
+  | prompt, 1344 tokens | 47.5 tok/s | 30.3 tok/s |
+  | essay 1, 600 tokens | 12.0 tok/s, 92.4 %, waited 19.5 s | 10.2 tok/s, 95.1 %, 6.3 s |
+  | essay 2 | 11.0 tok/s, 92.4 %, 16.7 s | 8.1 tok/s, 95.1 %, 4.6 s |
+  | essay 3 | 9.8 tok/s, 92.1 %, 16.3 s | 7.0 tok/s, 94.7 %, 3.7 s |
+  | essay 4 | 7.7 tok/s, 92.0 %, 17.6 s | 6.4 tok/s, 94.7 %, 4.2 s |
+  | caps at the end (cpu2/cpu6) | 960/1209 MHz | 1363/1401 MHz |
+  | whole test | 329 s | 408 s |
+
+  Cores 2-7 stay the app's choice: faster in every essay and on the prompt,
+  even with the smaller cache. Both reach thermal status 4 (about 50 °C
+  skin) within minutes, and speed was still falling when the test ended, so
+  the level it settles at is not known. Cool, the caps were already
+  2400/2438 of 3532/4320 MHz. The cache matters too: at 2000 MB the waits
+  are 23-39 % of an essay's decode time.
+- **Open:** cores 2-7 with a 3000 or 3500 MB cache from a cool start, a
+  longer run to see where the speed settles, and the hand checks.
 
 ## Not in this plan
 

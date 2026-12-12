@@ -2,6 +2,7 @@ package dev.aether.chatapp
 
 import android.app.ActivityManager
 import android.os.Debug
+import android.os.PowerManager
 import android.system.Os
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -186,13 +187,27 @@ class MoeChatDeviceTest {
         assertTrue(next.info.experts!!.fromPack)
     }
 
-    /** X6's numbers: thinking, a long prompt, and long replies as the phone warms up. */
+    /** What Android lets the processor do now: the heat status, battery saver and the clock caps. */
+    private fun limits(): String {
+        val power = context.getSystemService(PowerManager::class.java)
+        fun cap(cpu: Int) = runCatching {
+            File("/sys/devices/system/cpu/cpu$cpu/cpufreq/scaling_max_freq").readText().trim().toInt() / 1000
+        }.getOrNull()?.toString() ?: "?"
+        return "heat status ${power.currentThermalStatus}, saver ${power.isPowerSaveMode}, caps ${cap(2)}/${cap(6)} MHz"
+    }
+
+    /**
+     * X6's numbers: thinking, a long prompt, and long replies as the phone warms up.
+     * `TEST_ARGS="-e moeCores 6-7"` measures other cores than the app's.
+     */
     @Test
     fun measuresALongChat() = runBlocking {
-        host.load(local, Backend.CPU).getOrThrow()
+        val cores = InstrumentationRegistry.getArguments().getString("moeCores") ?: LoadOpts().cores
+        val loaded = host.load(local, Backend.CPU, LoadOpts(cores = cores)).getOrThrow()
+        report("long chat: cores $cores, cache ${loaded.info.experts!!.cacheMb} MB, ${limits()}")
         fun temp() = runCatching { File("/sys/class/thermal/thermal_zone0/temp").readText().trim() }.getOrDefault("?")
         val thought = ask(listOf(user("Which is larger, 9.11 or 9.9?")), tokens = 400, thinking = null, hide = false)
-        report("thinking: ${formatStats(thought.second)} | ${thought.first.replace('\n', ' ').take(120)}")
+        report("thinking: ${formatStats(thought.second)} | ${thought.first.replace('\n', ' ').take(120)} | ${limits()}")
         assertTrue("it did not reason", thought.first.contains("</think>") || thought.second.decodeTokens >= 399)
 
         val text = (1..60).joinToString(" ") { "Item $it: the lighthouse keeper wrote down the wind, the tide and the ships of day $it." }
@@ -205,7 +220,7 @@ class MoeChatDeviceTest {
             turns += user("Write a long, detailed essay about $topic.")
             val (essay, stats) = ask(turns, tokens = 600)
             turns += ChatMessage(ChatRole.ASSISTANT, essay)
-            report("essay on $topic: ${formatStats(stats)} | PSS ${Debug.getPss() shr 10} MB, avail ${available() shr 20} MB, zone0 ${temp()}")
+            report("essay on $topic: ${formatStats(stats)} | PSS ${Debug.getPss() shr 10} MB, avail ${available() shr 20} MB, zone0 ${temp()}, ${limits()}")
         }
     }
 

@@ -159,6 +159,8 @@ done
 
 # TEST_CLASS=dev.aether.chatapp.SomeTest (or Class#method) runs only that.
 filter=${TEST_CLASS:+-e class $TEST_CLASS}
+# TEST_ARGS="-e moeCores 6-7" passes arguments on to the tests.
+filter="$filter ${TEST_ARGS:-}"
 # vivo's freezer (do_freezer_trap) stops a test process that has no
 # screen in front, even with the phone awake and charging, and the run then
 # hangs. am instrument starts the process, so once it is up, bring the
