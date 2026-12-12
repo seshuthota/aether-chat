@@ -8,6 +8,7 @@ import dev.aether.chatapp.core.chat.ChatRole
 import dev.aether.chatapp.core.chat.ChatStats
 import dev.aether.chatapp.core.chat.FinishReason
 import dev.aether.chatapp.core.models.LocalModel
+import dev.aether.chatapp.core.models.gguf.GgufReader
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,6 +58,11 @@ sealed interface EngineState {
 
 /** A [EngineHost.load] refused because [owner] holds the engine ([EngineHost.reserve]). */
 class EngineReservedException(val owner: String) : IllegalStateException("$owner is using the engine")
+
+/** A mixture-of-experts model, which the app cannot open yet (docs/moe.md X3). */
+class MoeNotReadyException(model: String) : IllegalStateException(
+    "$model is a mixture-of-experts model. It needs its expert pack and predictor, which the app cannot load yet.",
+)
 
 /**
  * One model in memory (PLAN.md rule 7): the part of [EngineHost] a talk
@@ -187,6 +193,11 @@ class EngineHost(private val filesDir: File) : EngineReservation {
         }
 
     private fun openInfo(model: LocalModel, backend: Backend, opts: LoadOpts, started: Long): EngineInfo {
+        // A mixture-of-experts file opened whole would map every expert into
+        // memory (MiniCPM5: 9 GB). It needs the expert path (docs/moe.md X3).
+        if (runCatching { GgufReader.parse(model.file).hasRoutedExperts }.getOrDefault(false)) {
+            throw MoeNotReadyException(model.name)
+        }
         session = when (backend) {
             Backend.CPU -> Aether.open(model.file.path, opts.cores, opts.maxSeq)
             Backend.GPU -> Aether.openGpu(model.file.path, opts.cores, opts.maxSeq)

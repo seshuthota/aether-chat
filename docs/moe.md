@@ -46,11 +46,12 @@ the tokens.
    in the background with a notification, after a free-space check
    (8.2 GB + 10 %). Until it is built the model can still load from its own
    file (slower), and says so.
-3. **The expert cache: 2000 MB by default, 3000 MB when the phone has the
-   memory** (X0: 3500 MB measured +5.5 % over 3000 at 4.5 GB PSS; offered
-   when free memory allows, awaiting seshu's call on the default) (decided at load from `MemoryInfo.availMem`; a setting per
-   model overrides it). Below about 1 GB the engine is not worth running:
-   refuse with a message.
+3. **The expert cache: the largest of 3500, 3000 or 2000 MB that leaves
+   about 3.5 GB of the phone's memory free** (decided 2026-12-12; decided at
+   load from `MemoryInfo.availMem`; a setting per model overrides it). X0:
+   app memory is the cache plus about 1 GB; 3500 MB gave 17.2 tok/s at
+   4.5 GB PSS, 3000 MB 16.3, 2000 MB 11.6. Below about 1 GB of cache the
+   engine is not worth running: refuse with a message.
 4. **CPU only.** GPU decode with the cache is the engine's M3, not done. The
    GPU and DSP chips do not show for this model.
 5. **Context 4096 by default** (KV at f32: 56 KiB a token, 224 MiB at
@@ -122,6 +123,13 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
   `ffn_*_exps`) and their bytes, so the app knows from the file, not the
   name, that a model needs the expert path.
 - **Check:** unit tests against a header captured from the real file.
+- **Done 2026-12-12.** `app/src/test/resources/gguf/minicpm5-15b-a2.5b-q4_k_m.*`
+  is the real header with the vocabulary emptied (6 KB); `MiniCpm5GgufTest`
+  checks family, support, CPU only, 160/16 experts, and expert bytes
+  8,206,417,920 (the pack's size less its 4 KB header). Sampling from the
+  file's `general.sampling.*` keys: temperature 1.0, top-p 0.95, thinks by
+  default. Until X3, `EngineHost` refuses a file with routed experts
+  (`MoeNotReadyException`) rather than open all 9 GB on the dense path.
 
 ### X2. The companion files
 

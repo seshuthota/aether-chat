@@ -14,7 +14,22 @@ data class GgufTensor(
     val dims: List<Long>,
     val type: GgufTensorType,
     val offset: Long,
-)
+) {
+    /** The tensor's size in the file, from ggml's block sizes; null for a type the app has no size for. */
+    val bytes: Long?
+        get() {
+            val perBlock = type.blockBytes ?: return null
+            val elements = dims.fold(1L) { a, d -> a * d }
+            return elements / type.blockElements * perBlock
+        }
+
+    /** A routed expert matrix (`blk.N.ffn_{gate,up,down}_exps.weight`), read from storage by the engine's MoE path. */
+    val isRoutedExpert: Boolean get() = ROUTED_EXPERT.matches(name)
+
+    private companion object {
+        val ROUTED_EXPERT = Regex("""blk\.\d+\.ffn_(gate|up|down)_exps\.weight""")
+    }
+}
 
 /** Everything the library needs from a GGUF header. */
 data class GgufInfo(
@@ -40,8 +55,24 @@ data class GgufInfo(
     val hasGenAudioEncoder: Boolean = false,
     /** The named templates (`tokenizer.chat_template.<name>`), such as LFM3-Audio's `asr` and `tts`. */
     val namedTemplates: Set<String> = emptySet(),
+    /** `<arch>.expert_count`: routed experts per layer; 0 for a dense model. */
+    val expertCount: Int = 0,
+    /** `<arch>.expert_used_count`: experts each token runs through. */
+    val expertsUsed: Int = 0,
 ) {
     val tensorCount: Int get() = tensors.size
+
+    /**
+     * Whether the file has routed experts. Such a model is opened on the
+     * engine's MoE path (experts read from storage into a cache), never whole.
+     */
+    val hasRoutedExperts: Boolean get() = tensors.any { it.isRoutedExpert }
+
+    /** The routed experts' bytes: what the expert pack holds. Null if a type has no known size. */
+    val expertBytes: Long?
+        get() = tensors.filter { it.isRoutedExpert }
+            .fold(0L as Long?) { sum, t -> t.bytes?.let { b -> sum?.plus(b) } }
+
     val tensorTypes: Set<GgufTensorType> get() = tensors.mapTo(mutableSetOf()) { it.type }
     val isMultipart: Boolean get() = splitCount > 1
 }
@@ -133,6 +164,8 @@ class GgufReader(private val source: GgufSource) {
                 key == "tokenizer.ggml.model" && type == TYPE_STRING -> strings[key] = readString()
                 key == "tokenizer.chat_template" && type == TYPE_STRING -> strings[key] = readString()
                 key.endsWith(".context_length") -> numbers[key] = readUnsigned(type)
+                key.endsWith(".expert_count") || key.endsWith(".expert_used_count") ->
+                    numbers[key] = readUnsigned(type)
                 else -> skipValue(type, 0)
             }
             i++
@@ -208,6 +241,8 @@ class GgufReader(private val source: GgufSource) {
             hasClipKeys = clipKeys,
             hasGenAudioEncoder = genAudio,
             namedTemplates = namedTemplates,
+            expertCount = (numbers["$architecture.expert_count"] ?: 0L).coerceIn(0, 1L shl 20).toInt(),
+            expertsUsed = (numbers["$architecture.expert_used_count"] ?: 0L).coerceIn(0, 1L shl 20).toInt(),
         )
     }
 
@@ -364,6 +399,7 @@ class GgufReader(private val source: GgufSource) {
             "gemma3" -> "Gemma 3"
             "gemma4" -> "Gemma 4"
             "llama" -> "Llama"
+            "minicpm5_moe" -> "MiniCPM5"
             else -> architecture.ifBlank { "Unknown" }
         }
 
@@ -371,10 +407,10 @@ class GgufReader(private val source: GgufSource) {
         val CHATML_ARCHITECTURES = setOf("qwen2", "qwen3", "qwen35", "llama")
 
         /** Architectures whose chat template the engine reads from the file. */
-        val CHAT_ARCHITECTURES = CHATML_ARCHITECTURES + setOf("lfm3", "gemma3", "gemma4")
+        val CHAT_ARCHITECTURES = CHATML_ARCHITECTURES + setOf("lfm3", "gemma3", "gemma4", "minicpm5_moe")
 
-        /** Families the engine has no GPU or DSP path for yet. */
-        val CPU_ONLY_ARCHITECTURES = setOf("qwen3", "qwen35")
+        /** Families the engine has no GPU or DSP path for yet. MiniCPM5's experts are CPU only. */
+        val CPU_ONLY_ARCHITECTURES = setOf("qwen3", "qwen35", "minicpm5_moe")
 
         /**
          * How well the engine's chat templates cover a model. LFM3, Gemma 3
@@ -401,6 +437,15 @@ class GgufReader(private val source: GgufSource) {
             "qwen3" -> when {
                 template == null -> ModelSupport.EXPERIMENTAL
                 template.contains("<|im_start|>") -> ModelSupport.SUPPORTED
+                else -> ModelSupport.UNSUPPORTED
+            }
+            // The engine's `ChatTemplate::MiniCpm5`: ChatML whose generation
+            // prompt opens a reasoning block unless thinking is off.
+            "minicpm5_moe" -> when {
+                template == null -> ModelSupport.EXPERIMENTAL
+                template.contains("enable_thinking is false") && template.contains("{{- '<think>\\n' }}") ->
+                    ModelSupport.SUPPORTED
+                template.contains("<|im_start|>") -> ModelSupport.EXPERIMENTAL
                 else -> ModelSupport.UNSUPPORTED
             }
             "llama" -> when {
@@ -543,21 +588,28 @@ class GgufReader(private val source: GgufSource) {
 }
 
 /** GGML tensor type ids; names match ggml's enum. */
-enum class GgufTensorType(val id: Int, val label: String) {
-    F32(0, "F32"),
-    F16(1, "F16"),
-    Q4_0(2, "Q4_0"),
-    Q4_1(3, "Q4_1"),
-    Q5_0(6, "Q5_0"),
-    Q5_1(7, "Q5_1"),
-    Q8_0(8, "Q8_0"),
-    Q8_1(9, "Q8_1"),
-    Q2_K(10, "Q2_K"),
-    Q3_K(11, "Q3_K"),
-    Q4_K(12, "Q4_K"),
-    Q5_K(13, "Q5_K"),
-    Q6_K(14, "Q6_K"),
-    Q8_K(15, "Q8_K"),
+enum class GgufTensorType(
+    val id: Int,
+    val label: String,
+    /** Elements per ggml block. */
+    val blockElements: Int = 1,
+    /** Bytes per ggml block; null where the app has no size for the type. */
+    val blockBytes: Int? = null,
+) {
+    F32(0, "F32", 1, 4),
+    F16(1, "F16", 1, 2),
+    Q4_0(2, "Q4_0", 32, 18),
+    Q4_1(3, "Q4_1", 32, 20),
+    Q5_0(6, "Q5_0", 32, 22),
+    Q5_1(7, "Q5_1", 32, 24),
+    Q8_0(8, "Q8_0", 32, 34),
+    Q8_1(9, "Q8_1", 32, 36),
+    Q2_K(10, "Q2_K", 256, 84),
+    Q3_K(11, "Q3_K", 256, 110),
+    Q4_K(12, "Q4_K", 256, 144),
+    Q5_K(13, "Q5_K", 256, 176),
+    Q6_K(14, "Q6_K", 256, 210),
+    Q8_K(15, "Q8_K", 256, 292),
     IQ2_XXS(16, "IQ2_XXS"),
     IQ2_XS(17, "IQ2_XS"),
     IQ3_XXS(18, "IQ3_XXS"),
@@ -566,13 +618,13 @@ enum class GgufTensorType(val id: Int, val label: String) {
     IQ3_S(21, "IQ3_S"),
     IQ2_S(22, "IQ2_S"),
     IQ4_XS(23, "IQ4_XS"),
-    I8(24, "I8"),
-    I16(25, "I16"),
-    I32(26, "I32"),
-    I64(27, "I64"),
-    F64(28, "F64"),
+    I8(24, "I8", 1, 1),
+    I16(25, "I16", 1, 2),
+    I32(26, "I32", 1, 4),
+    I64(27, "I64", 1, 8),
+    F64(28, "F64", 1, 8),
     IQ1_M(29, "IQ1_M"),
-    BF16(30, "BF16"),
+    BF16(30, "BF16", 1, 2),
     TQ1_0(34, "TQ1_0"),
     TQ2_0(35, "TQ2_0"),
     MXFP4(39, "MXFP4"),

@@ -219,6 +219,9 @@ fun repoSupport(gguf: HfGguf?, repoId: String): RepoSupport {
         support != ModelSupport.UNSUPPORTED -> when {
             arch == "qwen3" -> "Qwen3 runs on the CPU only; it thinks by default."
             arch == "qwen35" -> "Qwen3.5 runs on the CPU only."
+            arch == "minicpm5_moe" ->
+                "MiniCPM5 is a mixture of experts: it runs on the CPU only, reads its experts from storage, " +
+                    "and needs its expert predictor."
             arch in GgufReader.CHAT_ARCHITECTURES && gguf.chatTemplate == null ->
                 "No chat template: a base model, which continues text rather than answers."
             support == ModelSupport.EXPERIMENTAL -> "Chats in plain ChatML; not checked for this model."

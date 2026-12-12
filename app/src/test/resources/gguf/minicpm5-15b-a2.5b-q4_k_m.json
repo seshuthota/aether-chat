@@ -1,0 +1,15 @@
+{
+ "architecture": "minicpm5_moe",
+ "name": "MiniCPM5-15B-A2.5B-job1616654-iter000164",
+ "file_type": 15,
+ "context_length": 524288,
+ "tensor_count": 418,
+ "expert_count": 160,
+ "expert_used_count": 16,
+ "expert_tensor_count": 81,
+ "expert_bytes": 8206417920,
+ "all_tensor_bytes": 9110733696,
+ "file_size": 9115883936,
+ "header_bytes_full": 5150218,
+ "vocab_note": "tokenizer.ggml.tokens, token_type and merges emptied; everything else is the file's own header"
+}

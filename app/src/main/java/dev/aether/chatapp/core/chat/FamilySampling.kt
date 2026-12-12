@@ -50,6 +50,13 @@ object FamilySamplings {
     /** Llama 3.2's model card (temperature 0.6, top-p 0.9, no top-k). */
     val LLAMA3 = FamilySampling(temperature = 0.6f, topP = 0.9f, topK = 0)
 
+    /**
+     * MiniCPM5's own `general.sampling.*` keys (temperature 1.0, top-p 0.95,
+     * no top-k), written by its authors into the GGUF. Its template reasons
+     * unless thinking is turned off.
+     */
+    val MINICPM5 = FamilySampling(temperature = 1.0f, topP = 0.95f, topK = 0, thinksByDefault = true)
+
     /** Anything else: llama.cpp's defaults. */
     val OTHER = FamilySampling(temperature = 0.7f, topP = 0.9f, topK = 40, minP = 0.05f, repeatPenalty = 1.1f)
 
@@ -61,6 +68,7 @@ object FamilySamplings {
         architecture.equals("qwen2", true) -> QWEN2
         architecture.equals("qwen3", true) || architecture.equals("qwen35", true) -> QWEN3
         architecture.equals("llama", true) -> LLAMA3
+        architecture.equals("minicpm5_moe", true) || family.contains("MiniCPM5", true) -> MINICPM5
         else -> OTHER
     }
 }
