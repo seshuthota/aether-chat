@@ -94,21 +94,44 @@ class ByteArraySource(private val bytes: ByteArray) : GgufSource {
     }
 }
 
+/**
+ * Reads through a window: a header is hundreds of thousands of reads of a few
+ * bytes (a length per vocabulary entry), each a system call of its own without it.
+ */
 class FileSource(file: File) : GgufSource, Closeable {
     private val raf = RandomAccessFile(file, "r")
     override val size: Long = raf.length()
+    private val window = ByteArray(WINDOW)
+    private var windowStart = 0L
+    private var windowLength = 0
 
     override fun read(offset: Long, length: Int): ByteArray {
         if (offset < 0 || length < 0 || length.toLong() > size - offset) {
             throw GgufParseException("read of $length bytes at $offset outside the file ($size bytes)")
         }
-        val out = ByteArray(length)
-        raf.seek(offset)
-        raf.readFully(out)
-        return out
+        if (length > WINDOW) {
+            val out = ByteArray(length)
+            raf.seek(offset)
+            raf.readFully(out)
+            return out
+        }
+        if (offset < windowStart || offset + length > windowStart + windowLength) {
+            val fill = minOf(WINDOW.toLong(), size - offset).toInt()
+            windowLength = 0
+            raf.seek(offset)
+            raf.readFully(window, 0, fill)
+            windowStart = offset
+            windowLength = fill
+        }
+        val at = (offset - windowStart).toInt()
+        return window.copyOfRange(at, at + length)
     }
 
     override fun close() = raf.close()
+
+    private companion object {
+        const val WINDOW = 256 * 1024
+    }
 }
 
 /**

@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.data.ExpertState
+import dev.aether.chatapp.core.data.PackState
+import dev.aether.chatapp.core.models.moe.PredictorCheck
 import dev.aether.chatapp.core.data.NetworkKind
 import dev.aether.chatapp.core.data.ModelEntity
 import androidx.compose.material3.FilledTonalButton
@@ -86,7 +90,15 @@ internal fun HomeContent(state: LibraryUiState, actions: LibraryActions, fileExi
             }
         }
         items(state.models, key = { it.id }) { model ->
-            ModelRow(model, fileExists(model.path), onChat = { actions.onChatWithModel(model) }, onDelete = { actions.onDelete(model) })
+            ModelRow(
+                model,
+                fileExists(model.path),
+                experts = state.experts[model.id],
+                onBuildPack = { actions.onBuildPack(model) },
+                onAddPredictor = actions.onImport,
+                onChat = { actions.onChatWithModel(model) },
+                onDelete = { actions.onDelete(model) },
+            )
         }
         item { StorageSummary(state.disk) }
         item {
@@ -202,35 +214,91 @@ private fun DownloadRow(download: DownloadEntity, waiting: String, onPause: () -
 }
 
 @Composable
-private fun ModelRow(model: ModelEntity, fileExists: Boolean, onChat: () -> Unit, onDelete: () -> Unit) {
+private fun ModelRow(
+    model: ModelEntity,
+    fileExists: Boolean,
+    experts: ExpertState?,
+    onBuildPack: () -> Unit,
+    onAddPredictor: () -> Unit,
+    onChat: () -> Unit,
+    onDelete: () -> Unit,
+) {
     LibraryCard(onClick = if (fileExists) onChat else null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(
-                    "${model.family} · ${model.fileType} · ${bytesLabel(model.sizeBytes)}",
-                    style = MetaText,
-                )
-                Spacer(Modifier.height(6.dp))
-                BackendPills(model.backendSet)
-                if (!fileExists) {
-                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.WarningAmber, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(4.dp))
-                        Text("The file is missing", style = MetaText, color = MaterialTheme.colorScheme.error)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(
+                        "${model.family} · ${model.fileType} · ${bytesLabel(model.sizeBytes)}",
+                        style = MetaText,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    BackendPills(model.backendSet)
+                    if (!fileExists) {
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.WarningAmber, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(4.dp))
+                            Text("The file is missing", style = MetaText, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
-            }
-            if (fileExists) {
-                FilledTonalButton(onClick = onChat, contentPadding = PaddingValues(horizontal = 14.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Chat")
+                if (fileExists) {
+                    FilledTonalButton(onClick = onChat, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Chat")
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.Delete, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Outlined.Delete, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (experts != null && fileExists) ExpertRows(experts, onBuildPack, onAddPredictor)
         }
+    }
+}
+
+/** A mixture-of-experts model's two companion files, and what to do about a missing one. */
+@Composable
+private fun ExpertRows(state: ExpertState, onBuildPack: () -> Unit, onAddPredictor: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        when (val pack = state.pack) {
+            PackState.Ready -> ExpertRow("Expert pack ready")
+            is PackState.Building -> {
+                val fraction = if (pack.total > 0) (pack.done.toFloat() / pack.total).coerceIn(0f, 1f) else 0f
+                ExpertRow("Building the expert pack · ${bytesLabel(pack.done)} of ${bytesLabel(pack.total)}")
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(2.dp)),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    drawStopIndicator = {},
+                )
+            }
+            is PackState.Missing -> ExpertRow(pack.error ?: "No expert pack yet", "Build", onBuildPack, failed = pack.error != null)
+        }
+        when (val predictor = state.predictor) {
+            PredictorCheck.Tested -> ExpertRow("Predictor ready")
+            PredictorCheck.Other -> ExpertRow("Predictor ready · not the tested file")
+            null -> ExpertRow("Predictor needed", "Add", onAddPredictor, failed = true)
+            else -> ExpertRow(
+                "Wrong predictor. ${(predictor as? PredictorCheck.WrongModel)?.reason ?: "The file is damaged."}",
+                "Replace",
+                onAddPredictor,
+                failed = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpertRow(text: String, action: String? = null, onAction: () -> Unit = {}, failed: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MetaText,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (action != null) TextButton(onClick = onAction) { Text(action) }
     }
 }

@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import dev.aether.chatapp.AetherChatApp
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.data.ExpertState
+import dev.aether.chatapp.core.data.Imported
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.NetworkKind
 import dev.aether.chatapp.core.data.networkKind
@@ -63,6 +65,8 @@ data class DiskInfo(val freeBytes: Long, val usedBytes: Long)
 data class LibraryUiState(
     val route: LibraryRoute = LibraryRoute.Home,
     val models: List<ModelEntity> = emptyList(),
+    /** The companion files of mixture-of-experts models, by model id. */
+    val experts: Map<String, ExpertState> = emptyMap(),
     val downloads: List<DownloadEntity> = emptyList(),
     val catalog: List<CatalogModel> = emptyList(),
     val searchQuery: String = "",
@@ -130,8 +134,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val done = downloadNotice?.takeIf { (file, _) -> rows.any { File(it.path).name == file } }
                 if (done != null) downloadNotice = null
                 _state.update {
-                    it.copy(models = rows, disk = disk(rows), notice = if (done != null && it.notice == done.second) null else it.notice)
+                    it.copy(models = rows, disk = disk(rows, it.experts), notice = if (done != null && it.notice == done.second) null else it.notice)
                 }
+            }
+        }
+        viewModelScope.launch {
+            container.experts.states.collect { experts ->
+                _state.update { it.copy(experts = experts, disk = disk(it.models, experts)) }
             }
         }
         viewModelScope.launch {
@@ -158,7 +167,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun refresh() {
         viewModelScope.launch {
             runCatching { container.models.refresh() }
-            _state.update { it.copy(disk = disk(it.models)) }
+            container.experts.refresh()
+            _state.update { it.copy(disk = disk(it.models, it.experts)) }
         }
     }
 
@@ -405,6 +415,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun buildPack(model: ModelEntity) {
+        viewModelScope.launch(Dispatchers.IO) { container.experts.build(File(model.path), model.name) }
+    }
+
     fun import(uri: Uri) {
         viewModelScope.launch {
             _state.update { it.copy(importProgress = 0L to null, busy = "Importing…") }
@@ -412,10 +426,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 container.models.import(uri) { done, total ->
                     _state.update { it.copy(importProgress = done to total) }
                 }
-            }.onSuccess { model ->
-                _state.update {
-                    it.copy(importProgress = null, busy = null, notice = "${model.name} imported.")
+            }.onSuccess { imported ->
+                val notice = when (imported) {
+                    is Imported.Model -> "${imported.model.name} imported."
+                    is Imported.Predictor -> "Expert predictor added to ${imported.models.joinToString()}." +
+                        if (imported.tested) "" else " It is not the tested file: its speed on the phone was never measured."
                 }
+                _state.update { it.copy(importProgress = null, busy = null, notice = notice) }
             }.onFailure { error ->
                 _state.update {
                     it.copy(importProgress = null, busy = null, notice = message(error))
@@ -465,9 +482,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun disk(rows: List<ModelEntity>): DiskInfo {
+    private fun disk(rows: List<ModelEntity>, experts: Map<String, ExpertState>): DiskInfo {
         val free = runCatching { StatFs(filesDir.absolutePath).availableBytes }.getOrDefault(0)
-        return DiskInfo(free, rows.sumOf { it.sizeBytes })
+        return DiskInfo(free, rows.sumOf { it.sizeBytes + (experts[it.id]?.bytes ?: 0) })
     }
 
     private fun message(error: Throwable): String =

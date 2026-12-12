@@ -115,6 +115,7 @@ fun LibraryScreen(
             onResume = vm::resume,
             onCancel = vm::cancel,
             onDelete = { deleteTarget = it },
+            onBuildPack = vm::buildPack,
             onAllowMobileData = vm::setAllowMobileData,
             onOpenCatalogModel = { model -> vm.openRepo(model.repo, model.revision, model.name, model) },
             onSearch = vm::search,
@@ -146,6 +147,7 @@ fun LibraryScreen(
     deleteTarget?.let { model ->
         DeleteDialog(
             model = model,
+            companionBytes = state.experts[model.id]?.bytes ?: 0,
             onDelete = {
                 vm.delete(model)
                 deleteTarget = null
@@ -168,6 +170,8 @@ data class LibraryActions(
     val onResume: (String) -> Unit = {},
     val onCancel: (String) -> Unit = {},
     val onDelete: (ModelEntity) -> Unit = {},
+    /** Tries a failed expert pack again. */
+    val onBuildPack: (ModelEntity) -> Unit = {},
     val onAllowMobileData: (Boolean) -> Unit = {},
     val onOpenCatalogModel: (CatalogModel) -> Unit = {},
     /** The query as typed; the search waits for typing to pause. */
@@ -327,11 +331,18 @@ private fun TokenDialog(current: String?, onSave: (String) -> Unit, onClear: () 
 }
 
 @Composable
-private fun DeleteDialog(model: ModelEntity, onDelete: () -> Unit, onDismiss: () -> Unit) {
+private fun DeleteDialog(model: ModelEntity, companionBytes: Long, onDelete: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Remove ${model.name}?") },
-        text = { Text("The model file (${bytesLabel(model.sizeBytes)}) is deleted. Chats with it stay; pick another model to continue them.") },
+        text = {
+            val files = if (companionBytes > 0) {
+                "The model, its expert pack and its predictor (${bytesLabel(model.sizeBytes + companionBytes)}) are deleted."
+            } else {
+                "The model file (${bytesLabel(model.sizeBytes)}) is deleted."
+            }
+            Text("$files Chats with it stay; pick another model to continue them.")
+        },
         confirmButton = {
             TextButton(
                 onClick = onDelete,

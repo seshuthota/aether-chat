@@ -9,6 +9,9 @@ import dev.aether.chatapp.core.engine.EngineHost
 import dev.aether.chatapp.core.models.ModelScanner
 import dev.aether.chatapp.core.models.gguf.GgufParseException
 import dev.aether.chatapp.core.models.gguf.GgufReader
+import dev.aether.chatapp.core.models.moe.ExpertPaths
+import dev.aether.chatapp.core.models.moe.PredictorCheck
+import dev.aether.chatapp.core.models.moe.PredictorFile
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -18,6 +21,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
+/** What a picked file turned out to be. */
+sealed interface Imported {
+    data class Model(val model: ModelEntity) : Imported
+
+    /** An expert predictor, stored next to [models]; [tested]: the file the engine was measured with. */
+    data class Predictor(val models: List<String>, val tested: Boolean) : Imported
+}
+
 /**
  * The model library: .gguf files on disk, their GGUF facts, and the Room
  * rows the library and the chat picker share.
@@ -26,6 +37,7 @@ class ModelRepository(
     private val context: Context,
     private val dao: ModelDao,
     private val engine: EngineHost,
+    private val experts: ExpertRepository,
     /** The catalog's name for a file of a repo, if the catalog lists it. */
     private val catalogName: (repo: String, file: String) -> String? = { _, _ -> null },
 ) {
@@ -89,7 +101,11 @@ class ModelRepository(
 
     suspend fun delete(model: ModelEntity) {
         engine.unload()
+        experts.cancel(File(model.path))
+        // The model first: a pack build that finishes now sees it gone and
+        // removes its pack (buildExpertPack).
         File(model.path).delete()
+        ExpertPaths(File(model.path)).delete()
         File(model.path + ".part").delete()
         dao.delete(model.id)
     }
@@ -115,7 +131,7 @@ class ModelRepository(
         named
     }
 
-    suspend fun import(uri: Uri, onProgress: (Long, Long?) -> Unit = { _, _ -> }): ModelEntity =
+    suspend fun import(uri: Uri, onProgress: (Long, Long?) -> Unit = { _, _ -> }): Imported =
         withContext(Dispatchers.IO) {
             val displayName = queryName(uri) ?: "imported.gguf"
             val size = querySize(uri)
@@ -149,6 +165,13 @@ class ModelRepository(
                         output.fd.sync()
                     }
                 } ?: throw GgufParseException("The picker returned no file.")
+                if (PredictorFile.shapes(part) != null) {
+                    return@withContext try {
+                        addPredictor(part)
+                    } finally {
+                        part.delete()
+                    }
+                }
                 if (!part.renameTo(target)) {
                     part.copyTo(target, overwrite = true)
                     part.delete()
@@ -163,13 +186,41 @@ class ModelRepository(
                 )
                 requireSupported(entity)
                 dao.upsert(entity)
-                entity
+                Imported.Model(entity)
             } catch (e: Exception) {
                 target.delete()
                 part.delete()
                 throw e
             }
         }
+
+    /** Puts the predictor in [file] next to every model in the library it predicts. */
+    private suspend fun addPredictor(file: File): Imported.Predictor {
+        val models = dao.observeAll().first().mapNotNull { row -> experts.expertModel(File(row.path))?.let { row to it } }
+        if (models.isEmpty()) {
+            throw GgufParseException("This is an expert predictor. Add its mixture-of-experts model first, then import it again.")
+        }
+        val checks = models.map { (row, info) -> row to PredictorFile.check(file, info) }
+        val fits = checks.filter { (_, check) -> check is PredictorCheck.Tested || check is PredictorCheck.Other }
+        if (fits.isEmpty()) {
+            val (row, check) = checks.first()
+            throw GgufParseException(
+                "This expert predictor is not ${row.name}'s. ${(check as? PredictorCheck.WrongModel)?.reason.orEmpty()}".trim(),
+            )
+        }
+        for ((row, _) in fits) {
+            val target = ExpertPaths(File(row.path)).predictor
+            val part = File(target.path + ".part")
+            try {
+                file.copyTo(part, overwrite = true)
+                if (!part.renameTo(target)) throw GgufParseException("The predictor could not be stored next to ${row.name}.")
+            } finally {
+                part.delete()
+            }
+        }
+        experts.refresh()
+        return Imported.Predictor(fits.map { it.first.name }, fits.all { it.second is PredictorCheck.Tested })
+    }
 
     private suspend fun insertParsed(file: File, source: String, existing: ModelEntity?): ModelEntity {
         val entity = parseEntity(

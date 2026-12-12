@@ -14,6 +14,7 @@ import dev.aether.chatapp.core.data.MIGRATION_1_2
 import dev.aether.chatapp.core.data.MIGRATION_2_3
 import dev.aether.chatapp.core.data.MIGRATION_3_4
 import dev.aether.chatapp.core.data.DownloadRepository
+import dev.aether.chatapp.core.data.ExpertRepository
 import dev.aether.chatapp.core.data.ModelRepository
 import dev.aether.chatapp.core.data.TokenStore
 import android.app.ActivityManager
@@ -77,7 +78,9 @@ class AppContainer(context: Context) {
     val hf = HuggingFaceClient(http, token = { tokenStore.current() })
     val downloader = Downloader(downloadHttp)
 
-    val models = ModelRepository(appContext, database.models(), engine) { repo, file ->
+    /** The expert packs and predictors of mixture-of-experts models (docs/moe.md X2). */
+    val experts = ExpertRepository(appContext, database.models())
+    val models = ModelRepository(appContext, database.models(), engine, experts) { repo, file ->
         catalog.firstOrNull { it.repo == repo && it.file == file }?.name
     }
     val downloads = DownloadRepository(appContext, database.downloads(), appSettings)
@@ -138,6 +141,7 @@ class AppContainer(context: Context) {
                 appSettings.setBackendsRules(ModelRepository.BACKENDS_RULE_VERSION)
             }
             models.refresh()
+            experts.watch()
         }
     }
 }

@@ -26,6 +26,9 @@ import dev.aether.chatapp.core.chat.UiMessage
 import dev.aether.chatapp.core.data.ConversationSummary
 import dev.aether.chatapp.core.data.DownloadEntity
 import dev.aether.chatapp.core.data.DownloadState
+import dev.aether.chatapp.core.data.ExpertState
+import dev.aether.chatapp.core.data.PackState
+import dev.aether.chatapp.core.models.moe.PredictorCheck
 import dev.aether.chatapp.core.models.catalog.CatalogModel
 import dev.aether.chatapp.core.data.ModelEntity
 import dev.aether.chatapp.core.data.ModelSettingsEntity
@@ -211,6 +214,27 @@ class ScreenshotTest {
             models = listOf(qwen, gemma),
             downloads = listOf(download),
             disk = DiskInfo(freeBytes = 41_200_000_000, usedBytes = 3_270_000_000),
+        )
+        LibraryContent(state, LibraryActions(), fileExists = { true })
+    }
+
+    @Test
+    fun expertModels() = shoot("expert-models") {
+        val mini = qwen.copy(
+            id = "m1", name = "MiniCPM5 15B A2.5B", family = "MiniCPM5", architecture = "minicpm5_moe",
+            fileType = "Q4_K_M", sizeBytes = 9_115_883_936, backends = 1,
+        )
+        val pack = 8_206_422_016L
+        val state = LibraryUiState(
+            models = listOf(mini, mini.copy(id = "m2"), mini.copy(id = "m3"), qwen),
+            experts = mapOf(
+                "m1" to ExpertState(PackState.Ready, PredictorCheck.Tested, pack),
+                "m2" to ExpertState(PackState.Building(3_500_000_000, pack), null, 0),
+                "m3" to ExpertState(
+                    PackState.Missing("Not enough free space: the expert pack needs 9.0 GB, 4.1 GB available."),
+                    PredictorCheck.WrongModel("It has no blk.1.ffn_gate_inp_pred.weight."), 0,
+                ),
+            ),
         )
         LibraryContent(state, LibraryActions(), fileExists = { true })
     }

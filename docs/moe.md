@@ -151,6 +151,21 @@ never killed (the most memory it used was 4.5 GB, with 3.9 GB still free on the 
 - **Check:** unit tests for naming, identification and deletion; on the
   phone, build a pack from the app and compare its size with the one in
   `/data/local/tmp/aether/`.
+- **Done 2026-12-12.** `core/models/moe/` (`ExpertPaths`, `PredictorFile`,
+  `buildExpertPack`, `ExpertPackWorker`) and `ExpertRepository`. As built:
+  the companions are found from the model's path (`ExpertPaths`), not kept
+  in `LocalModel`; the engine's own `.partial` is the part file and gives
+  the progress; the engine's write cannot be interrupted, so a model
+  deleted meanwhile has its pack removed when the write ends. The library's
+  Import takes a predictor too, by content, and puts it next to every model
+  it fits. A pack's state is its size only; a pack of another file is the
+  engine's refusal at load, and deleting and rebuilding it is X3's.
+- Measured on the iQOO 13 (`ExpertFilesDeviceTest`): the worker built the
+  pack in 14.5 s, byte for byte the engine tool's; the predictor was known
+  as the tested file; deleting the model, also in the middle of a build,
+  left nothing. MiniCPM5's header parses in 40 ms (988 ms before
+  `FileSource` read through a window; the X1 guard parses one at every
+  load).
 
 ### X3. Loading it properly
 
