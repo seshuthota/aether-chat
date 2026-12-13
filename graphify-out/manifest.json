@@ -1,0 +1,1010 @@
+{
+  "app/build.gradle.kts": {
+    "mtime": 1795631626.7688732,
+    "seen": 1795839729.4682918,
+    "ast_hash": "0858d49f41e4d683c41356cae27b5c9e",
+    "semantic_hash": ""
+  },
+  "app/schemas/dev.aether.chatapp.core.data.AppDatabase/1.json": {
+    "mtime": 1794077588.7920525,
+    "seen": 1795839729.4682987,
+    "ast_hash": "62194a2e624300e09420f5bda9c2e318",
+    "semantic_hash": ""
+  },
+  "app/schemas/dev.aether.chatapp.core.data.AppDatabase/2.json": {
+    "mtime": 1794081939.0812535,
+    "seen": 1795839729.4683018,
+    "ast_hash": "596d4c95d43b02bbe4d1fef1f71bd311",
+    "semantic_hash": ""
+  },
+  "app/schemas/dev.aether.chatapp.core.data.AppDatabase/3.json": {
+    "mtime": 1794130918.0110044,
+    "seen": 1795839729.4683042,
+    "ast_hash": "12498513ea606905a5d37a13cc6703c7",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/ChatSearchDaoTest.kt": {
+    "mtime": 1794493027.4367747,
+    "seen": 1795839729.4683058,
+    "ast_hash": "744a2c13780449e3fd15d6fbc32af4d1",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/ChatTemplateDeviceTest.kt": {
+    "mtime": 1794511030.9036834,
+    "seen": 1795839729.4683075,
+    "ast_hash": "056875faf5d0159b6878bbfb740a170a",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/EngineHostTest.kt": {
+    "mtime": 1794154223.6482275,
+    "seen": 1795839729.468309,
+    "ast_hash": "e773a2a5fd792199f3996826131f9fa3",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/MigrationTest.kt": {
+    "mtime": 1797065874.5057511,
+    "seen": 1797066590.3899953,
+    "ast_hash": "597b0e51df0a718e56a2555890627971",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/ReplyServiceTest.kt": {
+    "mtime": 1794494298.1339793,
+    "seen": 1795839729.4683115,
+    "ast_hash": "29b30c2508ea79d28e85e72b2372f308",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/SearchSandboxDeviceTest.kt": {
+    "mtime": 1795632056.9391234,
+    "seen": 1795839729.4683125,
+    "ast_hash": "246b9ace822fdf1399876982368fc3d8",
+    "semantic_hash": ""
+  },
+  "app/src/main/assets/catalog.json": {
+    "mtime": 1797050369.4233193,
+    "seen": 1797053468.2810605,
+    "ast_hash": "64b32ce11b403358a632ac6677d5c36c",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/AppContainer.kt": {
+    "mtime": 1797065874.504572,
+    "seen": 1797066590.3900013,
+    "ast_hash": "7e6e650111c2ebc902f2f5c6ba5e0e6a",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/MainActivity.kt": {
+    "mtime": 1797013061.2833571,
+    "seen": 1797019236.3981383,
+    "ast_hash": "7bee5849e500df3fd88677c5c40d86f4",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/AgentTools.kt": {
+    "mtime": 1795631308.9456618,
+    "seen": 1795839729.4683173,
+    "ast_hash": "f5b834e0c616f50c5eb6ab959089fa25",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/AttachedFiles.kt": {
+    "mtime": 1795631319.9814014,
+    "seen": 1795839729.4683185,
+    "ast_hash": "78094c048522f75ac98d1608da6077ad",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/CodeSandboxService.kt": {
+    "mtime": 1795347886.9440105,
+    "seen": 1795839729.4683194,
+    "ast_hash": "836b1d9d5093f302c818a5c4793a6c39",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/FileDiff.kt": {
+    "mtime": 1795347886.9440105,
+    "seen": 1795839729.4683208,
+    "ast_hash": "e00b3670bef57bf3d9a7872770a4593c",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/IsolatedScriptRunner.kt": {
+    "mtime": 1795631330.5611591,
+    "seen": 1795839729.4683218,
+    "ast_hash": "b8081a99d8e1f6f56d9e2a124d237e73",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/ScriptSandbox.kt": {
+    "mtime": 1795348659.502383,
+    "seen": 1795839729.4683228,
+    "ast_hash": "05d5b4c783a0cadfaf6cc23c65bbabd0",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/ToolCall.kt": {
+    "mtime": 1795848405.657327,
+    "seen": 1795849630.291733,
+    "ast_hash": "7307efe377a75f34ee36bc02f76845b9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/WebSearch.kt": {
+    "mtime": 1795674993.866613,
+    "seen": 1795839729.468325,
+    "ast_hash": "e9eb653fda731514a277d2f56e93a334",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/chat/ChatExport.kt": {
+    "mtime": 1794455373.8386314,
+    "seen": 1795839729.468326,
+    "ast_hash": "a9698b4dadda4e85136d9183f2289eca",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/chat/ChatModels.kt": {
+    "mtime": 1797065874.5043173,
+    "seen": 1797066590.3900104,
+    "ast_hash": "11d825e99e6c862ba1b73172cb702df3",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/chat/ContextPlanner.kt": {
+    "mtime": 1794081928.2448313,
+    "seen": 1795839729.4683287,
+    "ast_hash": "a5259684d9ed699f921d1f1df71a794b",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/chat/FamilySampling.kt": {
+    "mtime": 1797064376.6626086,
+    "seen": 1797064564.0346804,
+    "ast_hash": "23fe026c8917f5bc3d3c55944b2c8e2c",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/chat/StatsFormat.kt": {
+    "mtime": 1797050369.4197202,
+    "seen": 1797053468.281084,
+    "ast_hash": "4190c4dc539b00ed2a1ce581f02427c9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/AppDatabase.kt": {
+    "mtime": 1797065874.5045009,
+    "seen": 1797066590.390014,
+    "ast_hash": "d9c05927d79c55179a61fd85662eaf62",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/AppSettingsStore.kt": {
+    "mtime": 1797013061.2837853,
+    "seen": 1797019236.3981616,
+    "ast_hash": "970573d30d80fe98097807492fa748f8",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/ChatSearch.kt": {
+    "mtime": 1794495480.3419342,
+    "seen": 1795839729.4683337,
+    "ast_hash": "6e9ca525a2966ec8c20c0d11fa53e8dd",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/ConversationRepository.kt": {
+    "mtime": 1797065874.5046258,
+    "seen": 1797066590.390016,
+    "ast_hash": "982fd57458902d85bca8669d7207e318",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/DownloadRepository.kt": {
+    "mtime": 1797050369.423591,
+    "seen": 1797053468.2810905,
+    "ast_hash": "68bbc1a8cef629da01cebdf3f9fcbf05",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/ModelRepository.kt": {
+    "mtime": 1797049152.6394937,
+    "seen": 1797049720.914431,
+    "ast_hash": "47f0e12cce8c96e94a32a521745dc73f",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/Network.kt": {
+    "mtime": 1794283105.334156,
+    "seen": 1795839729.468338,
+    "ast_hash": "7d7b5f3540f0130a3580c4f3c06b84c7",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/TokenStore.kt": {
+    "mtime": 1795631204.4815662,
+    "seen": 1795839729.468339,
+    "ast_hash": "5d11a16c78e4d2cb7bf5593810bd5b07",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/engine/EngineHost.kt": {
+    "mtime": 1797050369.419219,
+    "seen": 1797053468.281117,
+    "ast_hash": "4a7c02a1cb54d106beb47e57e5e4b04e",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/engine/ReplyService.kt": {
+    "mtime": 1794204494.6591442,
+    "seen": 1795839729.4683409,
+    "ast_hash": "cbd120c237f78a49f2afd308dcbca561",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/ModelScanner.kt": {
+    "mtime": 1794066506.8623536,
+    "seen": 1795839729.468342,
+    "ast_hash": "5668af5532bae045b880ea9b82fc4fbf",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/catalog/Catalog.kt": {
+    "mtime": 1797050369.4219766,
+    "seen": 1797053468.2811208,
+    "ast_hash": "f4c0e7a9fc6bca2fdf3583c79b3519ed",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/download/DownloadNotification.kt": {
+    "mtime": 1794493935.0015373,
+    "seen": 1795839729.468344,
+    "ast_hash": "7a09e901262cedf27cc1cfc3ab318321",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/download/DownloadRun.kt": {
+    "mtime": 1797050369.4239578,
+    "seen": 1797053468.2811236,
+    "ast_hash": "5a18df4d214991d18f829e0656823064",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/download/DownloadStop.kt": {
+    "mtime": 1794454918.8168674,
+    "seen": 1795839729.468346,
+    "ast_hash": "d6b0426bf8c9a82e0faa792a6ca508ee",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/download/DownloadWorker.kt": {
+    "mtime": 1794454918.8168674,
+    "seen": 1795839729.468347,
+    "ast_hash": "cb21d5de5e432a84b278f4b0ba6585fe",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/download/Downloader.kt": {
+    "mtime": 1794321424.0637617,
+    "seen": 1795839729.4683485,
+    "ast_hash": "1f79e521e9a8b6c2eee75b43b086f4a4",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/gguf/Gguf.kt": {
+    "mtime": 1797049152.6393359,
+    "seen": 1797049720.9144816,
+    "ast_hash": "c88ac3e7fcba0966361871a38b82c295",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/gguf/HttpGgufSource.kt": {
+    "mtime": 1794077310.6284804,
+    "seen": 1795839729.4683523,
+    "ast_hash": "f22f6bec6d795a99b820668e24e8e9e1",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/hf/HuggingFace.kt": {
+    "mtime": 1794237958.683872,
+    "seen": 1795839729.4683533,
+    "ast_hash": "7b127da64baf82a321ed0e71147cd4a1",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/hf/Variants.kt": {
+    "mtime": 1797050369.4244647,
+    "seen": 1797053468.2811327,
+    "ast_hash": "13bf02e4256023734a5db2c3b8516ef3",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/AppDrawer.kt": {
+    "mtime": 1797013061.2864296,
+    "seen": 1797019236.3982089,
+    "ast_hash": "869cc50ac1633e74049e2de6e84965da",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatComposer.kt": {
+    "mtime": 1797051250.9227626,
+    "seen": 1797053468.281142,
+    "ast_hash": "104cd1c51d854f02c5a0bb6e709be978",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatMessages.kt": {
+    "mtime": 1797066281.4617786,
+    "seen": 1797066590.3900442,
+    "ast_hash": "a8e58dfeb05d7a17f0540d21c65f6ff3",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatScreen.kt": {
+    "mtime": 1797066160.8488197,
+    "seen": 1797066590.3900452,
+    "ast_hash": "ea9c27d9b6f1d925567db296e37b81bf",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatSettings.kt": {
+    "mtime": 1797050369.4214017,
+    "seen": 1797053468.2811463,
+    "ast_hash": "db42bd97acb85cc837edda98a3db80dd",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatSheets.kt": {
+    "mtime": 1797050369.421472,
+    "seen": 1797053468.2811477,
+    "ast_hash": "cdc90929301ca49ea460869db5af1c97",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatViewModel.kt": {
+    "mtime": 1797065874.5052152,
+    "seen": 1797066590.3900478,
+    "ast_hash": "8e30e579586bcaccb5c18bbbb91bca71",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ChatsViewModel.kt": {
+    "mtime": 1795346743.2039487,
+    "seen": 1795839729.4683678,
+    "ast_hash": "e4431e75bb653841a80cad010a46ebca",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/Components.kt": {
+    "mtime": 1794206151.5843115,
+    "seen": 1795839729.468369,
+    "ast_hash": "b81d7ecc59540404e7b9e933dade397d",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/LibraryHome.kt": {
+    "mtime": 1797050369.4241567,
+    "seen": 1797053468.2811534,
+    "ast_hash": "43f7b24924f4c697828a030dfb78bb4f",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/LibraryRepo.kt": {
+    "mtime": 1797050369.424225,
+    "seen": 1797053468.2811549,
+    "ast_hash": "4c1d7f742fdbb3d71de99e6d32eb80a6",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/LibraryScreen.kt": {
+    "mtime": 1797050369.4241014,
+    "seen": 1797053468.281156,
+    "ast_hash": "8bdddf58fbdcd89d85dd05373f104f6c",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/LibrarySearch.kt": {
+    "mtime": 1794455673.850489,
+    "seen": 1795839729.4683733,
+    "ast_hash": "fed67136ee05c90626eb4be819a57196",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/LibraryViewModel.kt": {
+    "mtime": 1797050460.954686,
+    "seen": 1797053468.2811592,
+    "ast_hash": "ea30fffe551b315e5586b4ccc6fa9bfd",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/Markdown.kt": {
+    "mtime": 1795852360.8609698,
+    "seen": 1795852455.0798337,
+    "ast_hash": "7c9796d7ebaaaf601bb1749e2d361c72",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/Theme.kt": {
+    "mtime": 1794205794.0484383,
+    "seen": 1795839729.4683764,
+    "ast_hash": "3c6f4ec9c43284053aab1230d47907ca",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/agent/AgentTest.kt": {
+    "mtime": 1795675817.1637416,
+    "seen": 1795839729.4683774,
+    "ast_hash": "c2fb88105dd6213f42b260c205f879c7",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/chat/ChatExportTest.kt": {
+    "mtime": 1794455373.8956246,
+    "seen": 1795839729.4683783,
+    "ast_hash": "c9b7b0796693b9eaf27f5bbb20a362d7",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/chat/ContextPlannerTest.kt": {
+    "mtime": 1794082677.1935475,
+    "seen": 1795839729.4683795,
+    "ast_hash": "6efc888e7aca199bf9ec5c0f6b88b60a",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/chat/ConversationTest.kt": {
+    "mtime": 1794066827.5356367,
+    "seen": 1795839729.4683805,
+    "ast_hash": "bd65ce2c819a9dd784d032bcc3338ebb",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/chat/FamilySamplingTest.kt": {
+    "mtime": 1797064376.6627023,
+    "seen": 1797064564.0347297,
+    "ast_hash": "4047fd9224d06672c44718c111bb95b8",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/chat/StatsFormatTest.kt": {
+    "mtime": 1794066827.5376365,
+    "seen": 1795839729.4683824,
+    "ast_hash": "38e9657b62623edb739e78dd7584ab93",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/data/ChatSearchTest.kt": {
+    "mtime": 1794495480.342166,
+    "seen": 1795839729.4683836,
+    "ast_hash": "f46168bc47ba857cda9346c7db1334ed",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/data/DownloadStateTest.kt": {
+    "mtime": 1794320499.4359117,
+    "seen": 1795839729.4683845,
+    "ast_hash": "2baada8480b5502a1e1f84c00586da69",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/data/HfSourceTest.kt": {
+    "mtime": 1794454918.8168674,
+    "seen": 1795839729.468388,
+    "ast_hash": "bf9fa6bf2a374b01e70a1a06ad8e8fbb",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/data/SettingsDefaultsTest.kt": {
+    "mtime": 1797063305.6934066,
+    "seen": 1797064564.0347333,
+    "ast_hash": "4d2993fffaf1e973305cd53b743ec376",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/ModelScannerTest.kt": {
+    "mtime": 1794067498.0410748,
+    "seen": 1795839729.4683905,
+    "ast_hash": "bb02fece5a4ebe09264f72e90f7b090c",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/catalog/CatalogTest.kt": {
+    "mtime": 1797050460.9593608,
+    "seen": 1797053468.2811978,
+    "ast_hash": "b7fd076870309d08af7dc397c9e370c6",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/download/DownloadNotificationTest.kt": {
+    "mtime": 1794493935.0025375,
+    "seen": 1795839729.4683921,
+    "ast_hash": "9a248f6fe3979cec1dfadda923bf4375",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/download/DownloadRunTest.kt": {
+    "mtime": 1797050469.9657056,
+    "seen": 1797053468.2812006,
+    "ast_hash": "52bda5f77cdfaf05095500a89f83e650",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/download/DownloadStopTest.kt": {
+    "mtime": 1794454918.8168674,
+    "seen": 1795839729.4683943,
+    "ast_hash": "6ea601fb63db2bc70814c38823c77ace",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/download/DownloaderTest.kt": {
+    "mtime": 1794321424.0639179,
+    "seen": 1795839729.4683952,
+    "ast_hash": "f53586df9669cb07dee443f8b274d530",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/gguf/GgufTest.kt": {
+    "mtime": 1795329786.1792793,
+    "seen": 1795839729.4683964,
+    "ast_hash": "306e859c2b06bdd648fa13720fbf2a80",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/hf/HuggingFaceClientTest.kt": {
+    "mtime": 1794238156.5349104,
+    "seen": 1795839729.4683976,
+    "ast_hash": "e2ae845cba9d7ab30b6ab51bfce8781b",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/hf/VariantsTest.kt": {
+    "mtime": 1795329928.3695142,
+    "seen": 1795839729.4683986,
+    "ast_hash": "f72ba23a6a3d975513497cb55f9ad41b",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/MarkdownTest.kt": {
+    "mtime": 1794455249.7638893,
+    "seen": 1795839729.4683995,
+    "ast_hash": "fcaa2d26e02b3fc5c81f60bd6fe0bc27",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/NewChatModelTest.kt": {
+    "mtime": 1794283176.716644,
+    "seen": 1795839729.4684007,
+    "ast_hash": "a7ff017e2786513dc992d61a584fbc74",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/ScreenshotTest.kt": {
+    "mtime": 1797065874.5060968,
+    "seen": 1797066590.3900876,
+    "ast_hash": "3759893247e49ac30d377fac83e041ab",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/StatsPanelTest.kt": {
+    "mtime": 1794242634.7401428,
+    "seen": 1795839729.4684026,
+    "ast_hash": "3312359bbabec134eba6e5257adf2d70",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/WaitingLabelTest.kt": {
+    "mtime": 1794283113.0121324,
+    "seen": 1795839729.468405,
+    "ast_hash": "551a8ee80da5ad5813963a2cb2bdbaf8",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/gguf/smollm2-135m-q4_0.json": {
+    "mtime": 1794075582.7152832,
+    "seen": 1795839729.468406,
+    "ast_hash": "eaa03f721260882314c26feb491f42db",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/repo.json": {
+    "mtime": 1794075917.75541,
+    "seen": 1795839729.4684072,
+    "ast_hash": "34adfb0cffa79604c239f4d48331e87a",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/search.json": {
+    "mtime": 1794075917.395682,
+    "seen": 1795839729.4684083,
+    "ast_hash": "91790452af812aae6de743a20fb2aca9",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/tree.json": {
+    "mtime": 1794075918.0359497,
+    "seen": 1795839729.4684095,
+    "ast_hash": "fbee478ac3f8fa4b46c7eed944e2f85d",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/variants/bartowski-qwen2.5-1.5b.tree.json": {
+    "mtime": 1794209198.3541083,
+    "seen": 1795839729.468411,
+    "ast_hash": "a41c00ff5b4bf9ee64ec426a2b7c1cd4",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/variants/repo-expand.json": {
+    "mtime": 1794209199.9274216,
+    "seen": 1795839729.468412,
+    "ast_hash": "6188465d72d81eadf061c9b1cecb3f57",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/variants/search-expand.json": {
+    "mtime": 1794209199.56445,
+    "seen": 1795839729.4684129,
+    "ast_hash": "d74c8a266f539522f22e137a5a3d3344",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/variants/thebloke-mistral-7b.tree.json": {
+    "mtime": 1794209199.1188447,
+    "seen": 1795839729.468414,
+    "ast_hash": "d3f19a663086b05e4348def4410a7f4b",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/variants/unsloth-qwen3-32b.tree.json": {
+    "mtime": 1794209205.04915,
+    "seen": 1795839729.468415,
+    "ast_hash": "0b3703fc2884561b76345edc5f3fcf15",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/hf/variants/unsloth-qwen3-8b.tree.json": {
+    "mtime": 1794209198.800449,
+    "seen": 1795839729.468416,
+    "ast_hash": "651fd012f7fe4dfc71fb77b6615bf163",
+    "semantic_hash": ""
+  },
+  "build.gradle.kts": {
+    "mtime": 1794074946.0651355,
+    "seen": 1795839729.468417,
+    "ast_hash": "ae6a978206daf6dcca94dd99d70bdfd1",
+    "semantic_hash": ""
+  },
+  "gradlew": {
+    "mtime": 1794063879.1429234,
+    "seen": 1795839729.4684181,
+    "ast_hash": "a43be8432bac3ffd05b3769aa42fe996",
+    "semantic_hash": ""
+  },
+  "scripts/bench-vs-litert.sh": {
+    "mtime": 1794331706.2274115,
+    "seen": 1795839729.468419,
+    "ast_hash": "299e16d9f286266e1384b9483345d713",
+    "semantic_hash": ""
+  },
+  "scripts/bench-vs-llama.sh": {
+    "mtime": 1794244484.1380787,
+    "seen": 1795839729.46842,
+    "ast_hash": "2df57af77e6e77e9d7e6a30dcbe6e307",
+    "semantic_hash": ""
+  },
+  "scripts/build-llama-cpp.sh": {
+    "mtime": 1794205475.3331542,
+    "seen": 1795839729.4684215,
+    "ast_hash": "d85ed4774c1b619fd8b073274b2ebc02",
+    "semantic_hash": ""
+  },
+  "scripts/engine-local.sh": {
+    "mtime": 1794064111.7079415,
+    "seen": 1795839729.4684224,
+    "ast_hash": "f1593479911705c32f883103e3360638",
+    "semantic_hash": ""
+  },
+  "scripts/litert_bench.py": {
+    "mtime": 1794330556.1160197,
+    "seen": 1795839729.4684255,
+    "ast_hash": "bc439d372cf4bd599b4a8bfbb845cd73",
+    "semantic_hash": ""
+  },
+  "scripts/phone-test.sh": {
+    "mtime": 1797055649.6372528,
+    "seen": 1797062341.3435366,
+    "ast_hash": "118a2059faff0f81d1a067cfae25e1a2",
+    "semantic_hash": ""
+  },
+  "scripts/pin-engine.sh": {
+    "mtime": 1795632611.6784549,
+    "seen": 1795839729.4684274,
+    "ast_hash": "13a104de4b505866cb120af3a6cc4d69",
+    "semantic_hash": ""
+  },
+  "settings.gradle.kts": {
+    "mtime": 1797051250.922038,
+    "seen": 1797053468.2812536,
+    "ast_hash": "1a5ffc188530bdd997ec001fb1706912",
+    "semantic_hash": ""
+  },
+  "PLAN.md": {
+    "mtime": 1797013716.8476555,
+    "seen": 1797019236.3983164,
+    "ast_hash": "5fb516a7406d9f9372fd0ba11567fb31",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1797052414.4449282,
+    "seen": 1797053468.2812564,
+    "ast_hash": "b066854101cf8c2355f2a01eb952f80f",
+    "semantic_hash": ""
+  },
+  "docs/backends.md": {
+    "mtime": 1795329821.6700766,
+    "seen": 1795839729.4684317,
+    "ast_hash": "c3c7b8888ec40c4ff3f712647bd5966b",
+    "semantic_hash": ""
+  },
+  "docs/manual-checks.md": {
+    "mtime": 1797066587.3302548,
+    "seen": 1797066590.3901098,
+    "ast_hash": "acf9d5ef0f026f0d7a8e1d17c8dd34d0",
+    "semantic_hash": ""
+  },
+  "docs/reuse.md": {
+    "mtime": 1794123111.9100578,
+    "seen": 1795839729.4684336,
+    "ast_hash": "79c32e82047a1c463553ed0fdbde8e15",
+    "semantic_hash": ""
+  },
+  "docs/user-initiated-downloads.md": {
+    "mtime": 1794454918.8168674,
+    "seen": 1795839729.4684346,
+    "ast_hash": "c8e38c8b72b818b8ebf7427d12eb8801",
+    "semantic_hash": ""
+  },
+  "engine/ENGINE.md": {
+    "mtime": 1797013275.057106,
+    "seen": 1797019236.3983266,
+    "ast_hash": "4a551880125f44b32432ff581e81cad1",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/engine/EngineOptionsTest.kt": {
+    "mtime": 1795847748.1170516,
+    "seen": 1795847776.1444154,
+    "ast_hash": "a9cf7e1d5657ccaa4387c1592cfc1dc7",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/EngineApiDeviceTest.kt": {
+    "mtime": 1795849498.147637,
+    "seen": 1795849630.2917206,
+    "ast_hash": "06be9351250050ff44445b12d624f53b",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/agent/NativeTools.kt": {
+    "mtime": 1795848405.5959268,
+    "seen": 1795849630.2917309,
+    "ast_hash": "5eab82584f84e8c7a94477f32fbc4902",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/agent/NativeToolsTest.kt": {
+    "mtime": 1795848496.9092634,
+    "seen": 1795849630.2917671,
+    "ast_hash": "8497544f45585ef4058b6f73fa425166",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/MathText.kt": {
+    "mtime": 1795852397.8434703,
+    "seen": 1795852455.0798357,
+    "ast_hash": "7ce4aae3d84410584b76d09ca36cafa2",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/MathTextTest.kt": {
+    "mtime": 1795852397.8435907,
+    "seen": 1795852455.079855,
+    "ast_hash": "503da9564a8a31cfd339de8be9defaa2",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/DuplexHostDeviceTest.kt": {
+    "mtime": 1797013061.2824442,
+    "seen": 1797019236.398121,
+    "ast_hash": "4a609efaa44b3eddbfb809e71714be01",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/DuplexTestFiles.kt": {
+    "mtime": 1797013061.2825422,
+    "seen": 1797019236.3981228,
+    "ast_hash": "092105dbf7fe37e2a0d869dedd88d11d",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/TalkServiceDeviceTest.kt": {
+    "mtime": 1797013061.282939,
+    "seen": 1797019236.398134,
+    "ast_hash": "9e88f7c47a629aacc51cea2e35aa7e7c",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/DuplexConversation.kt": {
+    "mtime": 1797013061.2840493,
+    "seen": 1797019236.3981745,
+    "ast_hash": "e9867e87246320f8bdeed1d984aa0aa7",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/DuplexFiles.kt": {
+    "mtime": 1797013061.284507,
+    "seen": 1797019236.3981757,
+    "ast_hash": "fc2a4c8078c2ad5c3d8906776962ac7a",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/DuplexHost.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.398177,
+    "ast_hash": "2082bfdfb0834c331ccef565a283dd81",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/TalkService.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.3981864,
+    "ast_hash": "996a5289da0658c4a164d87a5ab47a57",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/TurnAssembler.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.3981879,
+    "ast_hash": "216d97eb78896a318bc6e0531f92b3d5",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/DuplexFilesTest.kt": {
+    "mtime": 1797013061.2877498,
+    "seen": 1797019236.398252,
+    "ast_hash": "8842c83113ecca16d0fb4745e4a5ab51",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/DuplexFixtures.kt": {
+    "mtime": 1797013061.2881176,
+    "seen": 1797019236.3982532,
+    "ast_hash": "c6ef27a7598bf9c21042d3698be8b0ad",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/DuplexHostTest.kt": {
+    "mtime": 1797013061.288414,
+    "seen": 1797019236.3982546,
+    "ast_hash": "24739140be835f8724ac67b3b7153fd7",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/TurnAssemblerTest.kt": {
+    "mtime": 1797013061.2888942,
+    "seen": 1797019236.3982599,
+    "ast_hash": "5a8fda952cb4df2bf0f0e45e0d752c94",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/engine/EngineReservationTest.kt": {
+    "mtime": 1797013061.289003,
+    "seen": 1797019236.3982627,
+    "ast_hash": "120238836ff712ff5b553498e67547ae",
+    "semantic_hash": ""
+  },
+  "app/schemas/dev.aether.chatapp.core.data.AppDatabase/4.json": {
+    "mtime": 1797013061.2823052,
+    "seen": 1797019236.3981159,
+    "ast_hash": "369c826dab1b06145541f5ab269c4eda",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/TalkTables.kt": {
+    "mtime": 1797013061.2838972,
+    "seen": 1797019236.3981698,
+    "ast_hash": "ea39a753e9d52004e407b1ee57798745",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/AudioRoute.kt": {
+    "mtime": 1797013061.2838972,
+    "seen": 1797019236.3981729,
+    "ast_hash": "5bbb0ada9f71dcfbcc4ef2e4738df228",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/TalkHistory.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.3981836,
+    "ast_hash": "7e6498808990c1208b4266ffe48fa6b4",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/TalkRecorder.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.3981853,
+    "ast_hash": "1d085bd62875ec289f5dc93d6588a9b4",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/TalkScreen.kt": {
+    "mtime": 1797013061.287519,
+    "seen": 1797019236.3982322,
+    "ast_hash": "85ec2ea3fb7a274bfdef4bf32332805e",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/TalkViewModel.kt": {
+    "mtime": 1797013061.2877498,
+    "seen": 1797019236.398234,
+    "ast_hash": "ca462d33eaec62bca98484d43196e0a6",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/TalkPiecesTest.kt": {
+    "mtime": 1797013061.2887232,
+    "seen": 1797019236.3982587,
+    "ast_hash": "638f910608020ae2d6d737dde6f79fab",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/TalkLogicTest.kt": {
+    "mtime": 1797013061.289003,
+    "seen": 1797019236.3982837,
+    "ast_hash": "d6bde20d159351d75c30440d5aeae085",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/TalkScreenshotTest.kt": {
+    "mtime": 1797013061.289003,
+    "seen": 1797019236.3982854,
+    "ast_hash": "4a6bdff333082cf7394a8af53670c48e",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/StepTimer.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.3981822,
+    "ast_hash": "c314c3fe3a128cb2e92df8be554dadf1",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/UserTranscriber.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.398189,
+    "ast_hash": "c6e228140ffc9ff282a572ab7c5d36fd",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/StepTimerTest.kt": {
+    "mtime": 1797013061.2887232,
+    "seen": 1797019236.3982575,
+    "ast_hash": "2c5a81b0e09c6b48869b470d5c91086a",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/duplex/SpeechOnsets.kt": {
+    "mtime": 1797013061.2848048,
+    "seen": 1797019236.3981783,
+    "ast_hash": "5f640b4aa273684bec19a9fb7199b51f",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/duplex/SpeechOnsetsTest.kt": {
+    "mtime": 1797013061.2885718,
+    "seen": 1797019236.3982558,
+    "ast_hash": "4fd3bef5c0dfd996c9ddfe8cb255cc8a",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/MoeDeviceTest.kt": {
+    "mtime": 1797052117.5226324,
+    "seen": 1797053468.2810538,
+    "ast_hash": "7c9739a207bc884af1b4e1e212dabc12",
+    "semantic_hash": ""
+  },
+  "docs/moe.md": {
+    "mtime": 1797066587.3303955,
+    "seen": 1797066590.3901107,
+    "ast_hash": "bb45ee676c2276136ec88c99c8f41647",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/gguf/MiniCpm5GgufTest.kt": {
+    "mtime": 1797047533.5874739,
+    "seen": 1797047731.706627,
+    "ast_hash": "447cc87c62c7f5406b7f4047a3cfe1b9",
+    "semantic_hash": ""
+  },
+  "app/src/test/resources/gguf/minicpm5-15b-a2.5b-q4_k_m.json": {
+    "mtime": 1797047475.3290896,
+    "seen": 1797047731.7066474,
+    "ast_hash": "2bec7bf5cdf492daaf45a018e2654c69",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/ExpertFilesDeviceTest.kt": {
+    "mtime": 1797052117.5230408,
+    "seen": 1797053468.2810419,
+    "ast_hash": "28ba89f85bbda152bc46f3ea389880e1",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/data/ExpertRepository.kt": {
+    "mtime": 1797049152.6324196,
+    "seen": 1797049720.914429,
+    "ast_hash": "36b323e13401b601b53364ba76709547",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/moe/ExpertFiles.kt": {
+    "mtime": 1797050369.4236908,
+    "seen": 1797053468.2811358,
+    "ast_hash": "71f394f191037525892337e975eab403",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/moe/ExpertPackRun.kt": {
+    "mtime": 1797049152.6306076,
+    "seen": 1797049720.9144917,
+    "ast_hash": "7f1a02302355ce9f8bca8915bf1586e2",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/moe/ExpertPackWorker.kt": {
+    "mtime": 1797049152.6316235,
+    "seen": 1797049720.9144938,
+    "ast_hash": "dc40e227719e3e0023e1d65657b62c4c",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/moe/ExpertFilesTest.kt": {
+    "mtime": 1797049254.9841654,
+    "seen": 1797049720.9145954,
+    "ast_hash": "29c5737e973e2c05e7fd0a4c0cda9c83",
+    "semantic_hash": ""
+  },
+  "app/schemas/dev.aether.chatapp.core.data.AppDatabase/5.json": {
+    "mtime": 1797050373.6361783,
+    "seen": 1797053468.281027,
+    "ast_hash": "09f0832b63f079ae7e678ae948f2b7b1",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/KeepScreenOn.kt": {
+    "mtime": 1797052117.5118456,
+    "seen": 1797053468.2810476,
+    "ast_hash": "d91c8538cb74532f1d9f4910fb5ea7ef",
+    "semantic_hash": ""
+  },
+  "app/src/androidTest/java/dev/aether/chatapp/MoeChatDeviceTest.kt": {
+    "mtime": 1797055649.6370974,
+    "seen": 1797062341.3434343,
+    "ast_hash": "fe0c920ad0ef4d2c2a3c62b59b6a9174",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/models/moe/ExpertCache.kt": {
+    "mtime": 1797050369.407858,
+    "seen": 1797053468.2811341,
+    "ast_hash": "ce49be9632ef95d119a11878cfd59c1c",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/models/moe/ExpertCacheTest.kt": {
+    "mtime": 1797050460.9594374,
+    "seen": 1797053468.2812104,
+    "ast_hash": "32c4013017b3b4044699df294dc3f419",
+    "semantic_hash": ""
+  },
+  "app/schemas/dev.aether.chatapp.core.data.AppDatabase/6.json": {
+    "mtime": 1797065880.230956,
+    "seen": 1797066590.3899865,
+    "ast_hash": "f02c48b65451da8b0cc1abd4f1c150e9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/core/chat/ThinkingSplitter.kt": {
+    "mtime": 1797065874.490903,
+    "seen": 1797066590.3900135,
+    "ast_hash": "6cb6c6c2215c5b1f6d8fee3db1372646",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/dev/aether/chatapp/ui/ReplyProgress.kt": {
+    "mtime": 1797065935.9077957,
+    "seen": 1797066590.3900557,
+    "ast_hash": "4b2a2b90c8c49d91aa908a034c25dfcf",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/core/chat/ThinkingSplitterTest.kt": {
+    "mtime": 1797065874.4919028,
+    "seen": 1797066590.3900642,
+    "ast_hash": "480fc810f8c5569bedb2ddcc35c520d5",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/dev/aether/chatapp/ui/ReplyProgressTest.kt": {
+    "mtime": 1797065874.507903,
+    "seen": 1797066590.3900867,
+    "ast_hash": "8c2e05568fb909048ae202fabba60de0",
+    "semantic_hash": ""
+  }
+}
