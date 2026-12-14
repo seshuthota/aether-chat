@@ -3,7 +3,8 @@
 An Android app for chatting with small language models entirely on your
 phone. Pick a model from the catalog (or any compatible GGUF file), and the
 app runs it on the phone's CPU, GPU or Hexagon DSP through the
-Aether engine (`aether-infer`, a private repository for now). Nothing
+[Aether engine](https://github.com/seshuthota/aether-infer), an LLM
+inference engine written from scratch in Rust for phones. Nothing
 leaves the phone except the model download.
 
 - **Chats** that persist, with streaming replies, Stop, edit, regenerate,
@@ -154,7 +155,8 @@ Android 12 or later.
 
 The engine comes as a pinned Android library in `engine/maven`. Its
 commit, features and SHA-256 are in [`engine/ENGINE.md`](engine/ENGINE.md),
-so the app builds without access to the engine's source.
+so the app builds without the engine's source. To build against the
+engine itself, clone [aether-infer](https://github.com/seshuthota/aether-infer) beside this repository.
 
 **Against a local engine checkout** (engine development):
 
